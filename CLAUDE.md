@@ -17,7 +17,7 @@ Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design: interfa
 
 ## Stack
 
-- Next.js 16 App Router, with `cacheComponents` and `partialPrefetching` on. **Read `node_modules/next/dist/docs/` before writing Next code**; see AGENTS.md. Route `params` are Promises. A route you navigate away from stays mounted but hidden in `<Activity>`: its effects are cleaned up and its DOM remains.
+- Next.js 16 App Router, with `cacheComponents` and `partialPrefetching` on. **Read `node_modules/next/dist/docs/` before writing Next code**; see AGENTS.md. Route `params` are Promises. A route you navigate away from stays mounted but hidden in `<Activity>`: its effects are cleaned up and its DOM remains. `app/[site]/layout.tsx` sets `ensureStatic = 'navigation'`: pages must stay fully static (no `cookies()`, `headers()` or server `searchParams`).
 - React 19, TypeScript (strict), Tailwind CSS 4.
 - `prebid.js` **11.39.0** (exact pin), `@iabtechlabtcf/core` + `@iabtechlabtcf/cmpapi` (exact pins), `web-vitals`.
 - Vitest (jsdom) for unit tests, Playwright for E2E.
@@ -56,6 +56,7 @@ Demo URL flags: `?adsdebug=1` shows the debug panel. `?adsmock=1` injects mocked
 - Keep functions pure where possible. Rules such as `canRefresh` and `buildPageTargeting` are pure functions with unit tests. Inject time, timers and observers through `AdEnv`; never call `Date.now()` or `window` directly in core or features.
 - Provider methods must not throw into core. They log by emitting an `error` event and degrade, for example an empty auction result on Prebid failure or timeout.
 - Every async step in `AdManager` checks a `destroyed` guard so late results from a previous page view are ignored.
+- Mock content lives in `src/content` (typed data + accessors in `index.ts`); site chrome components in `src/components`.
 - Tailwind for page chrome. Ad-slot reserved heights use the `.ad-slot` rules in `globals.css`, driven by CSS custom properties, because the slot heights come from config.
 - Unit tests sit next to the code as `*.test.ts`, and use the fakes in `src/ads/testing/fakes.ts`. E2E specs go in `e2e/`, and E2E uses `?adsmock=1` for deterministic bids.
 

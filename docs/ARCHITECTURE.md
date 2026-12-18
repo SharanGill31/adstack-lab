@@ -364,6 +364,7 @@ The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewS
 | Viewability via our own IntersectionObserver instead of GPT `impressionViewable` | Vendor-agnostic, testable with a fake observer, same rule for any ad server | Our measurement can differ slightly from Google's viewability numbers |
 | Hand-written config validation (no zod) | Small surface, no dependency, clear error messages | More code than a schema library if config grows a lot |
 | Typed event bus with replay buffer as the only debug channel | Debug panel is fully decoupled; opening it late still shows history | Every observable fact must be emitted explicitly |
+| `ensureStatic = 'navigation'` on `app/[site]/layout.tsx`; every site and slug listed in `generateStaticParams` | Pages are fully static, and the build fails if one starts reading request-time data. Unknown slugs get a real 404 (without it, Cache Components streams a 200 App Shell first) | Content changes need a rebuild, which is fine for mock content |
 | No state library | The only shared state is the bus and the runtime singleton | — |
 
 ## 13. Testing strategy
