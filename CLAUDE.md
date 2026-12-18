@@ -24,7 +24,7 @@ Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design: interfa
 
 ## Architecture rules (non-negotiable)
 
-1. `src/ads/core` and `src/ads/features` are framework-agnostic TypeScript. They contain **no React and no direct vendor globals** (`googletag`, `pbjs`, `__tcfapi`). Browser APIs such as IntersectionObserver, timers and visibility are reached through the injected `AdEnv`.
+1. `src/ads/core` and `src/ads/features` are framework-agnostic TypeScript. They contain **no React and no direct vendor globals** (`googletag`, `pbjs`, `__tcfapi`). Browser APIs such as IntersectionObserver, timers and visibility are reached through the injected `AdEnv`. ESLint enforces this (`eslint.config.mjs`), including `src/ads/config`.
 2. Vendors sit behind the interfaces in `src/ads/core/types.ts`: `AdServer` (GPT), `HeaderBidder` (Prebid) and `ConsentProvider` (CMP). Each implementation lives in its own folder under `src/ads/providers/<vendor>/` or `src/ads/consent/<cmp>/`. Only those folders may touch vendor globals or import vendor packages. `src/ads/runtime.ts` is the composition root: the only module that creates concrete providers.
 3. Slots, bidders and sites are **data** in `src/ads/config`, validated by `config/validate.ts`. Adding a slot or a publication must be a config change only.
 4. The site mode (`"prebid+gpt"` | `"gpt-only"`) is resolved once, in the runtime, by passing `headerBidder` or `null` to the AdManager. Core must never branch on the mode string.

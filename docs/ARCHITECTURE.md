@@ -177,6 +177,11 @@ interface AdEnv {
 
 `src/ads/core/types.ts` is the source of truth. The block above is a summary.
 
+The architecture rule is enforced by ESLint (`eslint.config.mjs`). In `src/ads/core`, `features` and `config` (tests excluded):
+- imports of React, Next, vendor packages, providers, consent, react, runtime and testing are errors;
+- the globals `window`, `document`, `googletag`, `pbjs`, `__tcfapi` and `localStorage` are errors;
+- `Date.now()` is an error, because time comes from `AdEnv.now()`.
+
 ### Config validation
 
 `config/validate.ts` checks every rule below. `config/index.ts` calls `assertValidAdConfig` when it is first imported, so a bad config fails the build and every test, never a live page. Every error is reported at once.
@@ -197,16 +202,33 @@ class AdManager {
   constructor(deps: {
     site: SiteConfig; page: PageContext;
     consent: ConsentProvider; adServer: AdServer; headerBidder: HeaderBidder | null;
-    bus: EventBus; env: AdEnv; flags: { mockBids: boolean };
+    bus: EventBus; env: AdEnv;
+    breakpoints: BreakpointConfig[]; slotCatalog: SlotConfig[];   // from config; injectable for tests
+    flags?: { mockBids?: boolean };
+    pageViewId?: string;                                          // default pv-<n>
+    schedule?: (fn: () => void) => void;                          // batch scheduler, default queueMicrotask
   });
+  readonly pageViewId: string;
   start(): Promise<void>;
-  registerSlot(slotId: string, divId: string, el: HTMLElement): void;
+  registerSlot(slotId: string, divId: string): void;   // safe before start() or consent: queued
   unregisterSlot(divId: string): void;
-  destroy(): void;
+  destroy(): void;                                      // idempotent
 }
 ```
 
-The manager **never branches on `site.mode`**. `src/ads/runtime.ts` passes `headerBidder = null` for `gpt-only` sites, and the single code path is `result = headerBidder ? await headerBidder.requestBids(...) : EMPTY_RESULT`.
+The manager **never branches on `site.mode`**. `src/ads/runtime.ts` passes `headerBidder = null` for `gpt-only` sites. Auctions then simply don't run, and the same batching and request path follows.
+
+Each slot moves through two steps, so lazy loading (M9) can trigger them separately:
+- **Fetch:** the slot joins this tick's auction batch. One `requestBids` call covers the batch, then `setSlotTargeting(divId, hb_*, { clearPrefix: 'hb_' })` runs for each slot still registered.
+- **Render:** once the slot's auction is done, it joins this tick's request batch, and one `refresh(ids)` call goes out (SRA). A slot is requested at most once per page load; refresh (M10) re-arms it.
+
+**Guards and failures:**
+- After every `await`, the manager checks a `destroyed` flag, so late consent or auction results for a page that has gone are ignored.
+- A slot unregistered mid-auction is dropped from targeting and the request.
+- If the header bidder fails to load, an `error` event is emitted and the page continues with no auctions.
+- If the ad server fails to load, an `error` event is emitted and the page view stops before `page:start`.
+- If `requestBids` throws (against its contract), the slot gets empty targeting (which clears stale `hb_*`) and is still requested.
+- Ad server events are forwarded to the bus only for this page view's own slots.
 
 ### Event bus (`core/events.ts`)
 
@@ -385,6 +407,7 @@ The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewS
 | Hand-written config validation (no zod) | Small surface, no dependency, clear error messages | More code than a schema library if config grows a lot |
 | Typed event bus with replay buffer as the only debug channel | Debug panel is fully decoupled; opening it late still shows history | Every observable fact must be emitted explicitly |
 | `ensureStatic = 'navigation'` on `app/[site]/layout.tsx`; every site and slug listed in `generateStaticParams` | Pages are fully static, and the build fails if one starts reading request-time data. Unknown slugs get a real 404 (without it, Cache Components streams a 200 App Shell first) | Content changes need a rebuild, which is fine for mock content |
+| Architecture rule enforced by ESLint (`no-restricted-imports`, `-globals`, `-properties`) | A broken rule fails `npm run lint` and CI, not a code review | The rule lists paths and globals by name, so a new vendor package must be added to it |
 | No state library | The only shared state is the bus and the runtime singleton | — |
 
 ## 13. Testing strategy
