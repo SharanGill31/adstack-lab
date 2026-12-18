@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ConsentBanner, ConsentSettingsButton } from "@/ads/react/ConsentBanner";
 import { getPublication, getPublications } from "@/content";
 
 // Every site and article is known at build time. Requiring fully static output
@@ -33,9 +34,14 @@ export default async function SiteLayout({ children, params }: LayoutProps<"/[si
       <div className="flex-1">{children}</div>
       <footer className="mt-16 border-t border-zinc-200">
         <div className="mx-auto w-full max-w-6xl px-4 py-6 text-sm text-zinc-500">
-          {pub.name} is a fictional publication. <Link href="/" className="underline">Back to AdStack Lab</Link>
+          {pub.name} is a fictional publication.{" "}
+          <Link href="/" className="underline">
+            Back to AdStack Lab
+          </Link>{" "}
+          · <ConsentSettingsButton siteId={pub.id} />
         </div>
       </footer>
+      <ConsentBanner siteId={pub.id} />
     </>
   );
 }

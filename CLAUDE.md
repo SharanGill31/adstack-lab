@@ -25,7 +25,7 @@ Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design: interfa
 ## Architecture rules (non-negotiable)
 
 1. `src/ads/core` and `src/ads/features` are framework-agnostic TypeScript. They contain **no React and no direct vendor globals** (`googletag`, `pbjs`, `__tcfapi`). Browser APIs such as IntersectionObserver, timers and visibility are reached through the injected `AdEnv`.
-2. Vendors sit behind the interfaces in `src/ads/core/types.ts`: `AdServer` (GPT), `HeaderBidder` (Prebid) and `ConsentProvider` (CMP). Each implementation lives in its own folder under `src/ads/providers/<vendor>/` or `src/ads/consent/<cmp>/`. Only those folders may touch vendor globals or import vendor packages.
+2. Vendors sit behind the interfaces in `src/ads/core/types.ts`: `AdServer` (GPT), `HeaderBidder` (Prebid) and `ConsentProvider` (CMP). Each implementation lives in its own folder under `src/ads/providers/<vendor>/` or `src/ads/consent/<cmp>/`. Only those folders may touch vendor globals or import vendor packages. `src/ads/runtime.ts` is the composition root: the only module that creates concrete providers.
 3. Slots, bidders and sites are **data** in `src/ads/config`, validated by `config/validate.ts`. Adding a slot or a publication must be a config change only.
 4. The site mode (`"prebid+gpt"` | `"gpt-only"`) is resolved once, in the runtime, by passing `headerBidder` or `null` to the AdManager. Core must never branch on the mode string.
 5. The typed event bus in `src/ads/core/events.ts` is the **only** way the debug panel learns what happened.
@@ -45,6 +45,7 @@ Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design: interfa
 | `npm run typecheck`  | `next typegen && tsc --noEmit` |
 | `npm test`           | Vitest unit tests (`npm run test:watch` to watch) |
 | `npm run test:e2e`   | Playwright E2E (desktop + mobile Chromium); builds and starts the app on port 3100 |
+| `npm run gvl:update` | refresh `public/gvl/vendor-list.json` from the official GVL (only the vendors in `consent/iab-tcf/vendors.json`) |
 | `npm run check`      | lint + typecheck + unit tests: run before every commit |
 
 Demo URL flags: `?adsdebug=1` shows the debug panel. `?adsmock=1` injects mocked Prebid bids through the debugging module, and the panel labels them MOCKED.

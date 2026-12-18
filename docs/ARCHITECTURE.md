@@ -36,8 +36,8 @@ The in-article slot sits after paragraph 3.
 .github/workflows/ci.yml            lint, typecheck, vitest, playwright
 docs/ARCHITECTURE.md
 CLAUDE.md
-public/gvl/vendor-list.json         pinned snapshot of the official GVL v3
-scripts/update-gvl.mjs              refreshes the snapshot by hand (never at runtime)
+public/gvl/vendor-list.json         GVL v3 snapshot: all purposes and texts, only our partners' vendors
+scripts/update-gvl.mjs              refreshes the snapshot by hand: npm run gvl:update (never at runtime)
 e2e/                                consent-gating, slots-render, cls, route-change specs + helpers/network.ts
 vitest.config.ts  playwright.config.ts
 src/
@@ -54,7 +54,6 @@ src/
       types.ts                      all interfaces and domain types
       events.ts                     typed EventBus + AdEventMap
       ad-manager.ts                 orchestration for one page view
-      runtime.ts                    session-level holder: consent, vendors (loaded once), bus
     features/                       pure TS, no vendor globals
       breakpoints.ts                resolve breakpoint; sizes per breakpoint; max reserved height
       targeting.ts                  build page/slot key-values; sanitize to GAM limits
@@ -65,9 +64,12 @@ src/
       breakpoints.ts  slots.ts  bidders.ts  sites.ts  prebid.ts
       validate.ts                   hand-written validation (run at module load + in tests)
       index.ts                      getSiteConfig(siteId): resolved + validated
+    runtime.ts                      composition root: the only module that creates concrete providers;
+                                    session singletons (bus, consent, vendors) kept across navigations
     consent/iab-tcf/
       iab-tcf-consent.ts            ConsentProvider: CmpApi (__tcfapi) + TCModel/TCString
-      storage.ts                    euconsent-v2 cookie + localStorage
+      storage.ts                    euconsent-v2 cookie + localStorage (memoryStorage for tests)
+      vendors.json                  disclosed partners: Google (755), Xandr (32)
     providers/
       gpt/gpt-ad-server.ts          AdServer impl
       prebid/prebid-header-bidder.ts HeaderBidder impl (dynamic import of prebid + modules)
@@ -204,7 +206,7 @@ class AdManager {
 }
 ```
 
-The manager **never branches on `site.mode`**. `runtime.ts` passes `headerBidder = null` for `gpt-only` sites, and the single code path is `result = headerBidder ? await headerBidder.requestBids(...) : EMPTY_RESULT`.
+The manager **never branches on `site.mode`**. `src/ads/runtime.ts` passes `headerBidder = null` for `gpt-only` sites, and the single code path is `result = headerBidder ? await headerBidder.requestBids(...) : EMPTY_RESULT`.
 
 ### Event bus (`core/events.ts`)
 
@@ -330,20 +332,23 @@ The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewS
 
 ## 10. Consent: producing a valid TCF v2.2 TC string
 
-**Choice:** we encode the TC string with `@iabtechlabtcf/core` (`GVL` → `TCModel` → `TCString.encode`) against a **local snapshot of the official Global Vendor List v3** at `public/gvl/vendor-list.json`. To load it we set `GVL.baseUrl = '/gvl/'` and call `new GVL('LATEST')`. `@iabtechlabtcf/cmpapi` (`CmpApi`) exposes `window.__tcfapi`.
+**Choice:** we encode the TC string with `@iabtechlabtcf/core` (`GVL` → `TCModel` → `TCString.encode`) against a **same-origin snapshot of the official Global Vendor List v3** at `public/gvl/vendor-list.json`, loaded with `GVL.baseUrl = '/gvl/'` and `new GVL('LATEST')`. `@iabtechlabtcf/cmpapi` (`CmpApi`, one per page) exposes `window.__tcfapi`. The implementation is `src/ads/consent/iab-tcf/iab-tcf-consent.ts`.
 
-- **Accept all:** `tcModel.setAll()` sets every purpose, special feature and vendor in the GVL.
-- **Reject all:** `tcModel.unsetAll()` leaves no consents and no legitimate interests.
-- **Both** set `cmpId`, `cmpVersion`, `consentScreen`, `consentLanguage`, `publisherCountryCode`, `isServiceSpecific = true`, and `policyVersion`/`vendorListVersion` from the GVL.
-- **Persistence:** the string goes in the `euconsent-v2` cookie plus localStorage. On reload it is decoded and reused while its policy version matches. Otherwise the banner shows again.
-- **Fetch timing:** the GVL is fetched from our own origin **only when the reader clicks**, so it is never an ad request and never happens on page load.
+- **Snapshot:** every purpose, special purpose, feature, stack and text from the official list, but only the vendors in `consent/iab-tcf/vendors.json`: Google Advertising Products (755) and Xandr (32). The vendor list version (190) and policy version (5) are the real ones, so strings are valid. The file is 45 KB instead of 957 KB. The banner names the same partners.
+- **Accept all:** `setAllVendorsDisclosed()`, then `setAll()`. The library applies the TCF 2.2 rules on encode: no legitimate interest for purposes 1 and 3–6, and no signal for a purpose a vendor did not declare.
+- **Reject all:** `setAllVendorsDisclosed()`, then `unsetAll()`: no consents and no legitimate interests.
+- **Both** set `cmpId` 4095, `cmpVersion`, `consentScreen`, `consentLanguage` EN, `publisherCountryCode` and `isServiceSpecific = true`. The vendor list version and policy version come from the GVL. Service-specific strings include the disclosed-vendors segment.
+- **Persistence:** localStorage (`adstack.tcf`) plus the `euconsent-v2` cookie (13 months, `SameSite=Lax`). On load the stored string is decoded. It is reused only if it decodes, was written by our `cmpId`, and uses policy version 5. Otherwise it is cleared and the banner shows again. Status comes from the string: any consent means accepted, none means rejected.
+- **__tcfapi states:** `cmpuishown` while the banner is up (`update('', true)`), `useractioncomplete` after a choice, and `tcloaded` on a later visit. With `gdprApplies: false`, `update(null)` runs and the decision counts as made.
+- **Fetch timing:** the GVL is fetched from our own origin **only when the reader clicks**, so it is never an ad request and never happens on page load (E2E-checked).
+- **UI:** `ConsentBanner` is fixed to the bottom of the viewport, with equal-weight Accept all and Reject all buttons. It renders only after `init()` has checked storage, so returning readers never see it flash. The footer's **Privacy settings** button calls `reset()` and reloads, so no ad that is already loaded keeps the old consent.
 
 **Why:**
-- The official GVL host is not meant for direct cross-origin page fetches. Real CMPs host or proxy their own copy, and a committed snapshot is the simplest version of that.
+- The official GVL host is not meant for direct cross-origin page fetches, and the library refuses it as `baseUrl`. CMPs host their own copy, and a committed snapshot is the simplest version of that.
 - A hard-coded TC string would go stale and could not express "reject".
 - A server proxy route adds moving parts for no demo value.
 
-`scripts/update-gvl.mjs` refreshes the snapshot by hand. `gdprApplies` comes from site config. It is `true` in the demo, so every reader goes through the full TCF path.
+**Cost:** adding a bidder means adding its GVL id to `vendors.json` and running `npm run gvl:update`. A unit test checks that the snapshot's vendors match `vendors.json`. `gdprApplies` comes from site config, and every site must share one consent config (one CMP per origin, also tested). It is `true` in the demo, so every reader goes through the full TCF path.
 
 ## 11. Known limitations
 
@@ -353,7 +358,7 @@ The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewS
    - Event ordering is asserted: `auction:end` → `targeting:set` → `slot:requested`.
 
    In production, Prebid line items plus the Prebid Universal Creative would render the `hb_adid` creative. Nothing in this codebase would change.
-2. **Unregistered CMP ID.** A real CMP needs an IAB-registered `cmpId`, and the demo uses `4095`: the largest id a TC string can hold (12 bits), well above the registered range. The CMP API rejects ids below 2. Google may treat the TC string as invalid and serve fewer or no ads. This is checked in a spike (M5/M7). The documented fallback is `consent.gdprApplies: false` per site. E2E asserts on requests, not on fill.
+2. **Unregistered CMP ID.** A real CMP needs an IAB-registered `cmpId`, and the demo uses `4095`: the largest id a TC string can hold (12 bits), well above the registered range. The CMP API rejects ids below 2. **Spike (M5):** GPT on `/6355419/Travel/Europe/France/Paris` sent `gdpr=1&gdpr_consent=<our string>` and filled a 300x250 for accepted, rejected and `gdprApplies: false` alike. So the test network does not reject the unregistered id. Production EEA traffic may validate it more strictly, and a real deployment needs a registered CMP. The fallback stays `consent.gdprApplies: false`, and E2E asserts on requests, not on fill.
 3. **AppNexus test placement `13144370` is not always reliable.** `?adsmock=1` injects bids through Prebid's `debugging` module, and the panel labels them **MOCKED**. E2E always uses it.
 4. **Bids are never rendered by Prebid,** so they are never marked as used. Every refresh runs a fresh auction anyway.
 5. **Breakpoint is resolved when a slot is defined.** After a resize, GPT size mapping still applies on refresh, and Prebid sizes are recomputed per auction. A slot that becomes eligible only after resizing (the rail, mobile → desktop) waits until the next navigation.
@@ -372,7 +377,8 @@ The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewS
 | One AdManager **per page view**, vendors loaded **once per session** | Route changes become "destroy old manager, create new one", with no shared mutable slot state | Slightly more setup per navigation (negligible) |
 | Div ids built from data: `ad-<site>-<page>-<slot>` (not `useId()`) | Activity keeps old routes in the DOM, so ids must never collide. `useId()` depends on tree position, so two articles with the same structure would get the same id. Each URL is mounted at most once, so site + page + slot is unique, and readable in DevTools | A slot placed twice on one page would need an extra suffix (no current page does this) |
 | Fixed `height` (not `min-height`) per breakpoint in server CSS | CLS = 0 by construction, before JS; no collapse on no-fill | Smaller creatives leave whitespace; no-fill shows an empty labelled box |
-| Local GVL snapshot + `@iabtechlabtcf/core` encoding | Valid v2.2 strings, no backend, deterministic tests | Snapshot must be refreshed by hand; unregistered CMP ID (see limitations) |
+| Same-origin GVL snapshot with only our partners' vendors + `@iabtechlabtcf/core` encoding | Valid v2.2 strings with no backend; a 45 KB fetch on click instead of 957 KB; matches what the banner discloses; deterministic tests | Refreshed by hand; a new bidder needs its GVL id added; unregistered CMP ID (see limitations) |
+| Composition root at `src/ads/runtime.ts` (not `core/`) | It must import the concrete providers, which core may not | One more top-level file in `src/ads` |
 | Reject → limited ads (`setPrivacySettings({ limitedAds })`) + Prebid `tcfControl` enforcement | Realistic publisher behaviour; shows bids blocked by TCF in the panel | Fill on reject depends on Google's limited-ads eligibility |
 | Mock bids only via `?adsmock=1` | Real test bids attempted by default; deterministic E2E on demand; explicitly labelled | Two code paths to describe in the panel (real vs mocked) |
 | Viewability via our own IntersectionObserver instead of GPT `impressionViewable` | Vendor-agnostic, testable with a fake observer, same rule for any ad server | Our measurement can differ slightly from Google's viewability numbers |
@@ -413,7 +419,7 @@ Each milestone ends with lint, typecheck and tests passing, then one commit on `
 | M4 | `events.ts`, `features/breakpoints.ts`, `features/targeting.ts`, `AdSlot` reserved containers + CSS | bus typing/history, KV building + elections rule, reserved heights, CSS ↔ config breakpoints; E2E CLS = 0 with empty slots |
 | M5 | `consent/iab-tcf` + GVL snapshot + `ConsentBanner` | encode → decode round-trip, persistence; E2E `__tcfapi('getTCData')` returns a tcString after click; CMP-ID spike |
 | M6 | `AdManager` + `batching.ts` + `testing/fakes.ts` | consent gate, ordering, gpt-only path, destroy/late-result handling |
-| M7 | GPT provider + `runtime.ts` + `AdProvider`; Pitchside end to end; route change | E2E: no ad requests before consent; slots render; route change re-creates slots, no duplicate ids |
+| M7 | GPT provider + vendors in `runtime.ts` + `AdProvider`; Pitchside end to end; route change | E2E: no ad requests before consent; slots render; route change re-creates slots, no duplicate ids |
 | M8 | Prebid provider (dynamic import, modules, granularity, floor, timeout, `tcfControl`) + `?adsmock=1` | E2E on Daily Ledger: gampad carries `hb_bidder`/`hb_pb`; reject → limited ads + bids blocked by TCF |
 | M9 | `features/lazy-load.ts` wired | fake-IO unit tests; E2E: below-fold requested only after scroll |
 | M10 | `features/refresh.ts` wired | fake-clock unit tests for every rule; E2E with a short test-only interval |

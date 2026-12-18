@@ -54,3 +54,10 @@ describe("shipped ad config", () => {
     expect(getSiteConfig("nope")).toBeUndefined();
   });
 });
+
+describe("consent config", () => {
+  it("is identical on every site: one CMP serves the whole origin", () => {
+    const [first, ...rest] = adConfig.sites.map((s) => s.consent);
+    for (const c of rest) expect(c).toEqual(first);
+  });
+});

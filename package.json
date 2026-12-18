@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "check": "npm run lint && npm run typecheck && npm test"
+    "check": "npm run lint && npm run typecheck && npm test",
+    "gvl:update": "node scripts/update-gvl.mjs"
   },
   "dependencies": {
     "@iabtechlabtcf/cmpapi": "1.5.23",
