@@ -42,9 +42,10 @@ Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design: interfa
 | `npm run dev`        | dev server (http://localhost:3000) |
 | `npm run build`      | production build |
 | `npm run lint`       | ESLint |
-| `npm run typecheck`  | `tsc --noEmit` (added in M1) |
-| `npm test`           | Vitest unit tests (added in M1) |
-| `npm run test:e2e`   | Playwright E2E, which builds and starts the app (added in M1) |
+| `npm run typecheck`  | `next typegen && tsc --noEmit` |
+| `npm test`           | Vitest unit tests (`npm run test:watch` to watch) |
+| `npm run test:e2e`   | Playwright E2E (desktop + mobile Chromium); builds and starts the app on port 3100 |
+| `npm run check`      | lint + typecheck + unit tests: run before every commit |
 
 Demo URL flags: `?adsdebug=1` shows the debug panel. `?adsmock=1` injects mocked Prebid bids through the debugging module, and the panel labels them MOCKED.
 
@@ -61,5 +62,5 @@ Demo URL flags: `?adsdebug=1` shows the debug panel. `?adsmock=1` injects mocked
 ## Workflow
 
 - Work on branch `feat/adstack-lab`, one milestone per commit (see `docs/ARCHITECTURE.md` § Milestones).
-- **Run tests and lint before every commit:** `npm run lint && npm run typecheck && npm test`, plus `npm run test:e2e` once E2E exists. Don't commit on red.
+- **Run tests and lint before every commit:** `npm run check`, plus `npm run test:e2e` when a change touches pages or ad behaviour. Don't commit on red.
 - Keep `docs/ARCHITECTURE.md` in sync when an interface, sequence or decision changes.
