@@ -17,7 +17,7 @@ Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design: interfa
 
 ## Stack
 
-- Next.js 16 App Router, with `cacheComponents` and `partialPrefetching` on. **Read `node_modules/next/dist/docs/` before writing Next code**; see AGENTS.md. Route `params` are Promises. A route you navigate away from stays mounted but hidden in `<Activity>`: its effects are cleaned up and its DOM remains. `app/[site]/layout.tsx` sets `ensureStatic = 'navigation'`: pages must stay fully static (no `cookies()`, `headers()` or server `searchParams`).
+- Next.js 16 App Router, with `cacheComponents` and `partialPrefetching` on. **Read `node_modules/next/dist/docs/` before writing Next code**; see AGENTS.md. Route `params` are Promises. A route you navigate away from stays mounted but hidden in `<Activity>`: its effects are cleaned up and its DOM remains. `app/[site]/layout.tsx` sets `ensureStatic = 'navigation'`: pages must stay fully static (no `cookies()`, `headers()` or server `searchParams`). Both `[site]` pages export `instant = false`, because they read `params` directly for content lookup.
 - React 19, TypeScript (strict), Tailwind CSS 4.
 - `prebid.js` **11.39.0** (exact pin), `@iabtechlabtcf/core` + `@iabtechlabtcf/cmpapi` (exact pins), `web-vitals`.
 - Vitest (jsdom) for unit tests, Playwright for E2E.

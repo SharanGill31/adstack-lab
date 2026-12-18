@@ -5,6 +5,11 @@ import { AdSlot } from "@/ads/react/AdSlot";
 import { ArticleCard } from "@/components/ArticleCard";
 import { getArticles, getPublication } from "@/content";
 
+// Opt out of instant-navigation validation: this page reads params directly to
+// look up content. Compatible with ensureStatic = "navigation" on the site layout,
+// which still requires the output to be fully static.
+export const instant = false;
+
 export async function generateMetadata({ params }: PageProps<"/[site]">): Promise<Metadata> {
   const { site } = await params;
   const pub = getPublication(site);

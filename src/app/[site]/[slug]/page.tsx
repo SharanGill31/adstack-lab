@@ -7,6 +7,11 @@ import { ArticleBody } from "@/components/ArticleBody";
 import { formatDate } from "@/components/format";
 import { getArticle, getArticles, getPublication, getSectionName } from "@/content";
 
+// Opt out of instant-navigation validation: this page reads params directly to
+// look up content. Compatible with ensureStatic = "navigation" on the site layout,
+// which still requires the output to be fully static.
+export const instant = false;
+
 export function generateStaticParams({ params }: { params: { site: string } }) {
   return getArticles(params.site).map((a) => ({ slug: a.slug }));
 }
