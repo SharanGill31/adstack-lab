@@ -61,6 +61,7 @@ Demo URL flags: `?adsdebug=1` shows the debug panel. `?adsmock=1` injects mocked
 
 ## Workflow
 
+- Use npm 11.21.3 (the `packageManager` field; `npx npm@11.21.3 install`) when changing dependencies: an older npm writes a lockfile that `npm ci` on CI rejects.
 - Work on branch `feat/adstack-lab`, one milestone per commit (see `docs/ARCHITECTURE.md` § Milestones).
 - **Run tests and lint before every commit:** `npm run check`, plus `npm run test:e2e` when a change touches pages or ad behaviour. Don't commit on red.
 - Keep `docs/ARCHITECTURE.md` in sync when an interface, sequence or decision changes.

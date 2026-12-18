@@ -19,6 +19,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # Same npm that wrote package-lock.json (see packageManager); older npm
+      # resolves Tailwind's optional wasm deps differently and npm ci fails.
+      - run: npm install -g npm@11.21.3
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
@@ -34,6 +37,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # Same npm that wrote package-lock.json (see packageManager); older npm
+      # resolves Tailwind's optional wasm deps differently and npm ci fails.
+      - run: npm install -g npm@11.21.3
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
