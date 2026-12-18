@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AdSlot } from "@/ads/react/AdSlot";
 import { ArticleCard } from "@/components/ArticleCard";
 import { getArticles, getPublication } from "@/content";
 
@@ -18,6 +19,7 @@ export default async function FrontPage({ params }: PageProps<"/[site]">) {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-8">
+      <AdSlot siteId={pub.id} pageKey="front" slot="top-leaderboard" className="mb-8" />
       <h1 className="sr-only">{pub.name}: latest</h1>
       {lead ? <ArticleCard pub={pub} article={lead} lead /> : null}
 
@@ -40,6 +42,8 @@ export default async function FrontPage({ params }: PageProps<"/[site]">) {
           </section>
         );
       })}
+
+      <AdSlot siteId={pub.id} pageKey="front" slot="below-fold" className="mt-12" />
     </main>
   );
 }

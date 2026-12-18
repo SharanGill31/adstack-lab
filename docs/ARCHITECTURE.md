@@ -195,7 +195,7 @@ class AdManager {
   constructor(deps: {
     site: SiteConfig; page: PageContext;
     consent: ConsentProvider; adServer: AdServer; headerBidder: HeaderBidder | null;
-    bus: EventBus<AdEventMap>; env: AdEnv; flags: { mockBids: boolean };
+    bus: EventBus; env: AdEnv; flags: { mockBids: boolean };
   });
   start(): Promise<void>;
   registerSlot(slotId: string, divId: string, el: HTMLElement): void;
@@ -208,7 +208,7 @@ The manager **never branches on `site.mode`**. `runtime.ts` passes `headerBidder
 
 ### Event bus (`core/events.ts`)
 
-`EventBus<AdEventMap>` exposes `on(type, cb): Unsubscribe`, `emit(type, payload)` and `history()`. `history()` reads a capped ring buffer, so a panel that opens late can replay what already happened. The bus is the **only** channel the debug panel reads.
+`new EventBus({ now, capacity?, onListenerError? })` exposes `on(type, cb): Unsubscribe`, `onAny(cb): Unsubscribe`, `emit(type, payload)` and `history()`. Payloads are typed by `AdEventMap`, and a recorded `AdEvent` is a union discriminated on `type`. `history()` returns a copy of a capped ring buffer (default 500 events), so a panel that opens late can replay what already happened. The clock is injected. A listener that throws is reported through `onListenerError` and never stops other listeners or the emitter. The bus is the **only** channel the debug panel reads.
 
 | Event | Payload (summary) |
 |-------|-------------------|
@@ -216,8 +216,9 @@ The manager **never branches on `site.mode`**. `runtime.ts` passes `headerBidder
 | `stage` | `'awaiting-consent' \| 'loading-vendors' \| 'ready'` |
 | `page:start` / `page:end` | pageViewId, PageContext, page KVs |
 | `slot:defined` | divId, slotId, adUnitPath, sizes, breakpoint |
+| `slot:skipped` | divId, slotId, reason (e.g. no sizes at this breakpoint) |
 | `slot:lazy` | divId, `'fetch' \| 'render'` |
-| `auction:start` / `auction:end` | auctionId, divIds, timeoutMs / `AuctionResult`, mocked |
+| `auction:start` / `auction:end` | bidder, divIds, timeoutMs / bidder, `AuctionResult`, mocked |
 | `targeting:set` | scope `'page' \| 'slot'`, divId?, KVs |
 | `slot:requested` / `slot:rendered` / `slot:viewable` | `RenderInfo` |
 | `refresh:fired` / `refresh:skipped` | divId, count / reason |
@@ -278,7 +279,7 @@ sequenceDiagram
 
 ## 5. Page-load sequence
 
-1. **Server render.** The page is a server component. Each `<AdSlot>` renders `<div class="ad-slot" id={divId} style="--h-m:…; --h-t:…; --h-d:…">` with an "Advertisement" label. The `globals.css` media queries, which use the same breakpoints as `config/breakpoints.ts` (a unit test checks they match), set a fixed `height` equal to the largest size height at each breakpoint, with `overflow: hidden`. A height of 0 means the slot is not served at that breakpoint. The divId is `ad-${slotId}-${useId()}`, unique even while an old route stays mounted. The article renderer inserts the in-article slot after paragraph 3.
+1. **Server render.** The page is a server component. Each `<AdSlot siteId pageKey slot>` renders `<div class="ad-slot" id={divId} data-ad-slot={slotId} style="--ad-h-mobile:…; --ad-d-mobile:…; …">` with an "Advertisement" label positioned behind the creative, so it adds no height. The `globals.css` media queries, which use the same breakpoints as `config/breakpoints.ts` (a unit test checks they match), set a fixed `height` equal to the largest size height at each breakpoint, with `overflow: hidden`. A breakpoint with no sizes gets `display: none` (`--ad-d-*`). The divId is `ad-<siteId>-<pageKey>-<slotId>` (`features/breakpoints.ts#slotDivId`), where pageKey is the article slug or `front`. It is unique even while an old route stays mounted. The article renderer inserts the in-article slot after paragraph 3.
 2. **Hydration.** `[site]/layout` mounts `ConsentBanner` and `AdDebugPanel`. `runtime.getRuntime()` is a session singleton that creates the bus and `IabTcfConsent`. `consent.init()` installs `window.__tcfapi` through `CmpApi` and restores a stored `euconsent-v2` if one exists. If none does, it calls `cmpApi.update('', true)` and the banner (fixed-position, no CLS) appears.
 3. **Consent gate.** The page's `<AdProvider page={ctx}>` creates the AdManager and calls `start()`, which emits `stage: awaiting-consent` and awaits `consent.whenDecided()`. The banner calls `acceptAll()` or `rejectAll()`. Either one encodes a TC string, persists it, calls `cmpApi.update(tc, false)` and emits `consent:changed`.
 4. **Vendor load**, in parallel and once per session:
@@ -369,7 +370,7 @@ The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewS
 | Vendors behind 3 small interfaces; mode resolved once in `runtime.ts` by passing `headerBidder` or `null` | Core is identical for every site type; fakes make AdManager unit-testable | Vendor-specific extras (e.g. GPT `slotOnload`) must be mapped into `RenderInfo` or dropped |
 | Prebid returns targeting; **core** pushes it to GPT via `setSlotTargeting` (not `pbjs.setTargetingForGPTAsync`) | Prebid provider never touches `googletag`; the same path works for any bidder/ad server pair | Re-implements a small slice of Prebid's GPT glue; `gptPreAuction` still used for GPID |
 | One AdManager **per page view**, vendors loaded **once per session** | Route changes become "destroy old manager, create new one", with no shared mutable slot state | Slightly more setup per navigation (negligible) |
-| `useId()`-based div ids | Activity keeps old routes in the DOM; ids must never collide | Div ids are not human-pretty (slot id is still the prefix) |
+| Div ids built from data: `ad-<site>-<page>-<slot>` (not `useId()`) | Activity keeps old routes in the DOM, so ids must never collide. `useId()` depends on tree position, so two articles with the same structure would get the same id. Each URL is mounted at most once, so site + page + slot is unique, and readable in DevTools | A slot placed twice on one page would need an extra suffix (no current page does this) |
 | Fixed `height` (not `min-height`) per breakpoint in server CSS | CLS = 0 by construction, before JS; no collapse on no-fill | Smaller creatives leave whitespace; no-fill shows an empty labelled box |
 | Local GVL snapshot + `@iabtechlabtcf/core` encoding | Valid v2.2 strings, no backend, deterministic tests | Snapshot must be refreshed by hand; unregistered CMP ID (see limitations) |
 | Reject → limited ads (`setPrivacySettings({ limitedAds })`) + Prebid `tcfControl` enforcement | Realistic publisher behaviour; shows bids blocked by TCF in the panel | Fill on reject depends on Google's limited-ads eligibility |
