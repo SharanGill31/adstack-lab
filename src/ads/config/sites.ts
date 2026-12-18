@@ -21,11 +21,13 @@ export const sites: SiteConfig[] = [
     name: "The Daily Ledger",
     mode: "prebid+gpt",
     slots: allSlots,
-    // Google's public GPT test network.
+    // Google's public GPT test network. Units chosen by what they fill (see
+    // docs/ARCHITECTURE.md, known limitations): nothing there fills 300x600, so
+    // the half-page slot serves its 300x250 size.
     adUnitPaths: {
-      "top-leaderboard": "/6355419/Travel/Europe",
+      "top-leaderboard": "/6355419/Travel/Europe/France",
       "rail-mpu": "/6355419/Travel/Europe/France/Paris",
-      "rail-halfpage": "/6355419/Travel",
+      "rail-halfpage": "/6355419/Travel/Europe",
       "in-article": "/6355419/Travel/Europe/France",
       "below-fold": "/6355419/Travel/Europe",
     },
@@ -50,11 +52,11 @@ export const sites: SiteConfig[] = [
     mode: "gpt-only",
     slots: allSlots,
     adUnitPaths: {
-      "top-leaderboard": "/6355419/Travel",
-      "rail-mpu": "/6355419/Travel/Europe/France/Paris",
-      "rail-halfpage": "/6355419/Travel",
-      "in-article": "/6355419/Travel/Europe/France",
-      "below-fold": "/6355419/Travel/Europe",
+      "top-leaderboard": "/6355419/Travel/Europe/France",
+      "rail-mpu": "/6355419/Travel/Europe",
+      "rail-halfpage": "/6355419/Travel/Europe/France/Paris",
+      "in-article": "/6355419/Travel/Europe",
+      "below-fold": "/6355419/Travel/Europe/France/Paris",
     },
     targeting: {
       static: { vertical: "sport" },

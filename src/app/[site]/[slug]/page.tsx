@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AdProvider } from "@/ads/react/AdProvider";
 import { AdSlot } from "@/ads/react/AdSlot";
 import { ArticleBody } from "@/components/ArticleBody";
 import { formatDate } from "@/components/format";
@@ -31,7 +32,9 @@ export default async function ArticlePage({ params }: PageProps<"/[site]/[slug]"
   );
 
   return (
-    <>
+    <AdProvider
+      page={{ siteId: pub.id, pageType: "article", section: article.section, tags: article.tags, slug: article.slug }}
+    >
       <div className="mx-auto w-full max-w-6xl px-4 pt-6">{slot("top-leaderboard")}</div>
       <main className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_300px]">
         <article className="min-w-0">
@@ -77,6 +80,6 @@ export default async function ArticlePage({ params }: PageProps<"/[site]/[slug]"
         </aside>
       </main>
       <div className="mx-auto w-full max-w-6xl px-4">{slot("below-fold")}</div>
-    </>
+    </AdProvider>
   );
 }
