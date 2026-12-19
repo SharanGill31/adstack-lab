@@ -216,16 +216,19 @@ export class FakeHeaderBidder implements HeaderBidder {
 
 // ── Environment ─────────────────────────────────────────────────────────────
 
-/** IntersectionObserver double: FakeEnv.scrollTo() decides what intersects. */
+/** IntersectionObserver double: FakeEnv.scrollTo() and setInView() decide what intersects. */
 export class FakeObserver {
   readonly targets = new Set<Element>();
   readonly rootMargin: string;
+  /** Set for viewability observers, which setInView() drives; undefined for margin observers. */
+  readonly threshold: number | undefined;
 
   constructor(
     private readonly callback: IntersectionObserverCallback,
     options: IntersectionObserverInit,
   ) {
     this.rootMargin = options.rootMargin ?? "0px";
+    this.threshold = options.threshold as number | undefined;
   }
   observe(target: Element): void {
     this.targets.add(target);
@@ -238,10 +241,15 @@ export class FakeObserver {
   }
   /** Report a target that is `distancePct` of the viewport height away. */
   report(target: Element, distancePct: number): void {
-    if (!this.targets.has(target)) return;
-    const isIntersecting = distancePct <= parseFloat(this.rootMargin);
-    const entry = { target, isIntersecting } as IntersectionObserverEntry;
-    this.callback([entry], this as unknown as IntersectionObserver);
+    if (this.threshold === undefined) this.send({ target, isIntersecting: distancePct <= parseFloat(this.rootMargin) });
+  }
+  /** Report how much of a target is in the viewport, 0–1. */
+  reportRatio(target: Element, intersectionRatio: number): void {
+    if (this.threshold !== undefined) this.send({ target, isIntersecting: intersectionRatio > 0, intersectionRatio });
+  }
+  private send(entry: Partial<IntersectionObserverEntry> & { target: Element }): void {
+    if (!this.targets.has(entry.target)) return;
+    this.callback([entry as IntersectionObserverEntry], this as unknown as IntersectionObserver);
   }
 }
 
@@ -296,6 +304,11 @@ export class FakeEnv implements AdEnv {
     const element = this.getElement(divId);
     if (element) for (const observer of [...this.observers]) observer.report(element, distancePct);
   }
+  /** Test helper: scroll so this share of the slot (0–1) is in the viewport. */
+  setInView(divId: string, ratio: number): void {
+    const element = this.getElement(divId);
+    if (element) for (const observer of [...this.observers]) observer.reportRatio(element, ratio);
+  }
   getViewportWidth(): number {
     return this.viewportWidth;
   }
@@ -305,6 +318,9 @@ export class FakeEnv implements AdEnv {
   onVisibilityChange(cb: () => void): Unsubscribe {
     this.visibilityListeners.add(cb);
     return () => this.visibilityListeners.delete(cb);
+  }
+  get visibilityListenerCount(): number {
+    return this.visibilityListeners.size;
   }
   /** Test helper: simulate the tab being hidden or shown. */
   setVisible(visible: boolean): void {

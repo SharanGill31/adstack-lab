@@ -293,6 +293,90 @@ describe("AdManager", () => {
     });
   });
 
+  describe("viewable refresh", () => {
+    const HALFPAGE = "ad-daily-ledger-how-to-vote-rail-halfpage";
+
+    async function withRendered(slotId: string, divId: string, opts: Parameters<typeof setup>[0] = {}) {
+      const t = setup(opts);
+      await t.manager.start();
+      t.manager.registerSlot(slotId, divId);
+      await settle();
+      t.adServer.emit("rendered", { divId, isEmpty: false });
+      t.env.setInView(divId, 1);
+      t.log.length = 0;
+      t.events.length = 0;
+      return t;
+    }
+
+    it("runs a new auction, sets refresh=n with fresh hb_ keys, then requests the ad", async () => {
+      const t = await withRendered("rail-halfpage", HALFPAGE);
+      t.env.advance(30_000);
+      await settle();
+      expect(t.log).toEqual([
+        `server.setSlotTargeting ${HALFPAGE} {"refresh":"1"}`,
+        `bidder.requestBids ${HALFPAGE} timeout=1000`,
+        `server.setSlotTargeting ${HALFPAGE} {"hb_pb":"1.50","hb_bidder":"appnexus","hb_adid":"ad-2-${HALFPAGE}"}`,
+        `server.refresh ${HALFPAGE}`,
+      ]);
+      expect(t.adServer.slotTargeting.get(HALFPAGE)).toMatchObject({ pos: "rail2", refresh: "1", hb_adid: `ad-2-${HALFPAGE}` });
+      expect(t.events.at(-1)).toMatchObject({ type: "refresh:fired", payload: { divId: HALFPAGE, count: 1 } });
+
+      t.adServer.emit("rendered", { divId: HALFPAGE, isEmpty: true }); // an empty render can refresh too
+      t.env.advance(30_000);
+      await settle();
+      expect(t.events.at(-1)).toMatchObject({ type: "refresh:fired", payload: { count: 2 } });
+    });
+
+    it("reports why a due slot was skipped", async () => {
+      const t = await withRendered("rail-halfpage", HALFPAGE);
+      t.env.setInView(HALFPAGE, 0.2);
+      t.env.advance(30_000);
+      await settle();
+      expect(t.log).toEqual([]);
+      expect(t.events.map((e) => [e.type, e.payload])).toEqual([["refresh:skipped", { divId: HALFPAGE, reason: "not-in-view" }]]);
+    });
+
+    it("never refreshes a slot whose config has refresh off", async () => {
+      const t = await withRendered("top-leaderboard", TOP);
+      t.env.advance(600_000);
+      await settle();
+      expect(t.log).toEqual([]);
+    });
+
+    it("refreshes without a header bidder too", async () => {
+      const t = await withRendered("rail-halfpage", HALFPAGE, { bidder: false });
+      t.env.advance(30_000);
+      await settle();
+      expect(t.log).toEqual([`server.setSlotTargeting ${HALFPAGE} {"refresh":"1"}`, `server.refresh ${HALFPAGE}`]);
+    });
+
+    it("stops when the slot is unregistered or the page view ends", async () => {
+      for (const stop of ["unregister", "destroy"] as const) {
+        const t = await withRendered("rail-halfpage", HALFPAGE);
+        if (stop === "unregister") t.manager.unregisterSlot(HALFPAGE);
+        else t.manager.destroy();
+        t.env.advance(60_000);
+        await settle();
+        expect(t.log.some((l) => /requestBids|server\.refresh/.test(l))).toBe(false);
+      }
+    });
+
+    it("asks bidders for the sizes of the current viewport, not the one at page load", async () => {
+      const t = setup();
+      await t.manager.start();
+      const id = "ad-daily-ledger-how-to-vote-below-fold";
+      t.manager.registerSlot("below-fold", id);
+      t.env.scrollTo(id, 0);
+      await settle();
+      t.adServer.emit("rendered", { divId: id, isEmpty: false });
+      t.env.setInView(id, 1);
+      t.env.viewportWidth = 400;
+      t.env.advance(30_000);
+      await settle();
+      expect(t.headerBidder!.auctions.map(([slot]) => slot.sizes)).toEqual([[[728, 90]], [[300, 250]]]);
+    });
+  });
+
   describe("gpt-only site (no header bidder)", () => {
     it("requests ads without any auction, using the same code path", async () => {
       const t = setup({

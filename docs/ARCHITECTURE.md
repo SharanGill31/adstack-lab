@@ -223,7 +223,7 @@ The manager **never branches on `site.mode`**. `src/ads/runtime.ts` passes `head
 
 Each slot moves through two steps. Eager slots take both as soon as they are defined; lazy slots take each one when they reach its margin (§ 7):
 - **Fetch:** the slot joins this tick's auction batch. One `requestBids` call covers the batch, then `setSlotTargeting(divId, hb_*, { clearPrefix: 'hb_' })` runs for each slot still registered.
-- **Render:** once the slot's auction is done, it joins this tick's request batch, and one `refresh(ids)` call goes out (SRA). A slot is requested at most once per page load; refresh (M10) re-arms it.
+- **Render:** once the slot's auction is done, it joins this tick's request batch, and one `refresh(ids)` call goes out (SRA). A slot is requested at most once per page load; a viewable refresh (§ 8) sends it through both steps again.
 
 **Guards and failures:**
 - After every `await`, the manager checks a `destroyed` flag, so late consent or auction results for a page that has gone are ignored.
@@ -343,16 +343,20 @@ With `cacheComponents`, Next.js keeps the route you leave mounted but **hidden i
 
 ## 8. Refresh rules (`features/refresh.ts`)
 
-The pure function `canRefresh(state, cfg, now): { ok: true } | { ok: false; reason }` allows a refresh only if all of these hold:
+The pure function `canRefresh(state, config, now): { ok: true } | { ok: false; reason }` allows a refresh only if all of these hold:
 
 1. The slot config has `refresh !== false`. Only `rail-halfpage` and `below-fold` are refreshable.
 2. `refreshCount < maxRefreshes` (default 5).
 3. `now − lastRenderAt ≥ minIntervalMs`. Validation rejects values under **30 000 ms**.
-4. The slot has been continuously **≥ 50 % in view** (IO thresholds `[0, 0.5]`) for **≥ 1 000 ms**.
-5. The tab is visible. `visibilitychange` to hidden resets the in-view timer and clears scheduled timers. On return, eligibility is re-evaluated.
+4. The slot has been continuously **≥ 50 % in view** (one shared IntersectionObserver per distinct `viewThreshold`) for **≥ 1 000 ms**.
+5. The tab is visible. `visibilitychange` to hidden resets the in-view time and cancels the scheduled timer. On return, eligibility is re-evaluated.
 6. No auction or request is in flight for that slot.
 
-The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewStart + viewDurationMs)`. When it fires it re-checks the rules, then runs a **new auction**. Then it sets `hb_*` (clearing the old keys) and `refresh=<n>`, calls `adServer.refresh([divId])`, and emits `refresh:fired`. Each rule that fails emits `refresh:skipped` with its reason. Empty renders can still refresh, and containers never collapse.
+The tracker (`createRefreshTracker`) starts with a slot's first render and keeps a single timer per slot, at `max(lastRenderAt + minIntervalMs, inViewSince + viewDurationMs)`. When it fires, the rules are checked again. If they pass, the manager sets `refresh=<n>`, runs a **new auction**, sets the new `hb_*` (clearing the old keys), calls `adServer.refresh([divId])` and emits `refresh:fired`.
+
+- **Skips:** `refresh:skipped` is emitted with its reason when a due slot is blocked, when hiding the tab cancels a pending refresh, and once when a slot reaches `maxRefreshes`. A slot skipped for being out of view is planned again when it returns.
+- **In flight** lasts until the ad server reports the render. If that never comes, the slot does not refresh again.
+- Empty renders can still refresh, and containers never collapse.
 
 ## 9. Targeting (`features/targeting.ts`)
 
@@ -440,6 +444,7 @@ The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewS
   - Reject blocks every bid request, mocked or real, and GPT still requests limited ads (AppNexus is stubbed);
   - route change destroys and re-creates slots;
   - a lazy slot sends no bid or ad request until it is near: bids at the fetch margin, the ad request at the render margin;
+  - a slot in view refreshes after 30 s with a new auction, and one out of view does not;
   - **CLS = 0**, from a layout-shift PerformanceObserver across scroll and render;
   - `?adsdebug=1` shows the panel.
 
@@ -459,6 +464,6 @@ Each milestone ends with lint, typecheck and tests passing, then one commit on `
 | M7 | GPT provider + vendors in `runtime.ts` + `AdProvider`; Pitchside end to end; route change | E2E: no ad requests before consent; slots render; route change re-creates slots, no duplicate ids |
 | M8 | Prebid provider (dynamic import, modules, granularity, floor, timeout, `tcfControl`) + `?adsmock=1` | E2E on Daily Ledger: gampad carries `hb_bidder`/`hb_pb`; reject → limited ads + bids blocked by TCF |
 | M9 | `features/lazy-load.ts` wired | fake-IO unit tests; E2E: below-fold requested only after scroll |
-| M10 | `features/refresh.ts` wired | fake-clock unit tests for every rule; E2E with a short test-only interval |
+| M10 | `features/refresh.ts` wired | fake-clock unit tests for every rule; E2E with the real 30 s minimum, moving the browser clock forward (Playwright `page.clock`) |
 | M11 | `AdDebugPanel` + `useWebVitals` | RTL test from bus events; E2E `?adsdebug=1` shows consent, bids, targeting, LCP/CLS/INP |
 | M12 | Polish: README, CLS E2E on both sites × desktop/mobile, doc updates | full suite green |

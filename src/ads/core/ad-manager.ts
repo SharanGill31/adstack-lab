@@ -1,6 +1,7 @@
 import { buildSizeMapping, resolveBreakpoint, sizesFor } from "../features/breakpoints";
 import { createBatcher, type Batcher } from "../features/batching";
 import { createLazyLoader, type LazyLoader, type LazyPhase } from "../features/lazy-load";
+import { createRefreshTracker, type RefreshTracker } from "../features/refresh";
 import { buildPageTargeting, buildSlotTargeting } from "../features/targeting";
 import type { EventBus } from "./events";
 import type {
@@ -43,6 +44,8 @@ interface SlotState {
   /** The slot should be requested from the ad server once its auction is done. */
   renderWanted: boolean;
   requested: boolean;
+  /** 0 for the first ad. */
+  refreshCount: number;
 }
 
 /** Bidder settings come from config; the manager does not branch on mode. */
@@ -63,6 +66,7 @@ export class AdManager {
   private readonly fetchBatch: Batcher<string>;
   private readonly renderBatch: Batcher<string>;
   private readonly lazyLoader: LazyLoader;
+  private readonly refreshTracker: RefreshTracker;
   private headerBidder: HeaderBidder | null;
   private ready = false;
   private started = false;
@@ -77,6 +81,10 @@ export class AdManager {
     this.fetchBatch = createBatcher(schedule, (ids) => void this.runAuction(ids));
     this.renderBatch = createBatcher(schedule, (ids) => this.requestAds(ids));
     this.lazyLoader = createLazyLoader(deps.env, (divId, phase) => this.onLazyPhase(divId, phase));
+    this.refreshTracker = createRefreshTracker(deps.env, {
+      onRefresh: (divId, count) => this.refreshSlot(divId, count),
+      onSkip: (divId, reason) => deps.bus.emit("refresh:skipped", { divId, reason }),
+    });
   }
 
   async start(): Promise<void> {
@@ -96,7 +104,11 @@ export class AdManager {
       const slot = this.slots.get(info.divId);
       if (!slot) return; // another page view's slot
       if (type === "requested") bus.emit("slot:requested", info);
-      if (type === "rendered") bus.emit("slot:rendered", info);
+      if (type === "rendered") {
+        bus.emit("slot:rendered", info);
+        const { refresh } = slot.resolved.config;
+        if (refresh) this.refreshTracker.rendered(info.divId, refresh);
+      }
       if (type === "viewable") bus.emit("slot:viewable", info);
     });
 
@@ -130,6 +142,7 @@ export class AdManager {
     if (!this.slots.has(divId)) return;
     this.slots.delete(divId);
     this.lazyLoader.unobserve(divId);
+    this.refreshTracker.untrack(divId);
     this.fetchBatch.discard((id) => id === divId);
     this.renderBatch.discard((id) => id === divId);
     this.deps.adServer.destroySlots([divId]);
@@ -143,6 +156,7 @@ export class AdManager {
     this.destroyed = true;
     this.queued.clear();
     this.lazyLoader.disconnect();
+    this.refreshTracker.disconnect();
     this.fetchBatch.clear();
     this.renderBatch.clear();
     this.offServerEvents?.();
@@ -202,7 +216,7 @@ export class AdManager {
     };
     adServer.defineSlot(resolved);
     adServer.display(divId);
-    this.slots.set(divId, { resolved, auctionDone: false, renderWanted: false, requested: false });
+    this.slots.set(divId, { resolved, auctionDone: false, renderWanted: false, requested: false, refreshCount: 0 });
     bus.emit("slot:defined", { divId, slotId, adUnitPath, sizes, breakpoint });
 
     if (config.lazy) {
@@ -220,6 +234,20 @@ export class AdManager {
     else this.requestRender(divId);
   }
 
+  /** A viewable refresh is due: run the slot through a new auction and ad request. */
+  private refreshSlot(divId: string, count: number): void {
+    const slot = this.slots.get(divId);
+    if (!slot) return;
+    slot.refreshCount = count;
+    slot.auctionDone = false;
+    slot.requested = false;
+    const targeting = { refresh: String(count) };
+    this.deps.adServer.setSlotTargeting(divId, targeting);
+    this.deps.bus.emit("targeting:set", { scope: "slot", divId, targeting });
+    this.requestFetch(divId);
+    this.requestRender(divId);
+  }
+
   /** Start the slot's auction (batched with other slots in the same tick). */
   private requestFetch(divId: string): void {
     if (this.slots.has(divId)) this.fetchBatch.add(divId);
@@ -234,15 +262,18 @@ export class AdManager {
   }
 
   private async runAuction(divIds: string[]): Promise<void> {
-    const { bus, adServer, site, flags } = this.deps;
+    const { bus, adServer, site, flags, env, breakpoints } = this.deps;
     const bidder = this.headerBidder;
     const live = divIds.filter((id) => this.slots.has(id));
     if (live.length === 0 || this.destroyed) return;
 
     if (bidder) {
+      // Sizes for the viewport as it is now: it may have changed since the slot was defined.
+      const breakpoint = resolveBreakpoint(env.getViewportWidth(), breakpoints);
       const auctionSlots: AuctionSlot[] = live.map((divId) => {
-        const { slotId, adUnitPath, sizes } = this.slots.get(divId)!.resolved;
-        return { divId, slotId, adUnitPath, sizes };
+        const { slotId, adUnitPath, sizes, config } = this.slots.get(divId)!.resolved;
+        const current = sizesFor(config, breakpoint);
+        return { divId, slotId, adUnitPath, sizes: current.length > 0 ? current : sizes };
       });
       const timeoutMs = site.prebid?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       bus.emit("auction:start", { bidder: bidder.name, divIds: live, timeoutMs });
@@ -283,5 +314,9 @@ export class AdManager {
     if (ids.length === 0) return;
     for (const id of ids) this.slots.get(id)!.requested = true;
     this.deps.adServer.refresh(ids);
+    for (const divId of ids) {
+      const count = this.slots.get(divId)?.refreshCount ?? 0;
+      if (count > 0) this.deps.bus.emit("refresh:fired", { divId, count });
+    }
   }
 }
