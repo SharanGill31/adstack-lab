@@ -72,7 +72,9 @@ src/
       vendors.json                  disclosed partners: Google (755), Xandr (32)
     providers/
       gpt/gpt-ad-server.ts          AdServer impl
-      prebid/prebid-header-bidder.ts HeaderBidder impl (dynamic import of prebid + modules)
+      prebid/prebid-header-bidder.ts HeaderBidder impl: config, auctions, results
+      prebid/load-prebid.ts         dynamic import of the bundle (+ debugging module when mocking)
+      prebid/prebid-bundle.ts       Prebid core + modules, one lazy chunk
       prebid/mock-bids.ts           debugging-module intercept rules (?adsmock=1)
     testing/fakes.ts                FakeConsent, FakeAdServer, FakeHeaderBidder, FakeEnv
     react/
@@ -308,7 +310,11 @@ sequenceDiagram
 3. **Consent gate.** Each page wraps its content in `<AdProvider page={ctx}>`. Each `<AdSlot>` renders a client `<AdSlotRegistrar>` inside its container. Child effects run before the provider's own effect, so registrars register with the provider's `SlotRegistry` first. The provider's effect then creates the AdManager through `runtime.createManager(page)`, hands it the registry, and calls `start()`. `start()` emits `stage: awaiting-consent` and awaits `consent.whenDecided()`. The banner calls `acceptAll()` or `rejectAll()`. Either one encodes a TC string, persists it, calls `cmpApi.update(tc, false)` and emits `consent:changed`.
 4. **Vendor load**, in parallel and once per session:
    - `adServer.load()` injects `gpt.js` from `securepubads.g.doubleclick.net`, runs `disableInitialLoad()` and `enableSingleRequest()`, subscribes to `slotRequested`, `slotRenderEnded` and `impressionViewable`, then calls `enableServices()`. It does **not** call `setPrivacySettings({ limitedAds })`. With a TCF CMP, GPT derives limited ads from the TC string. Google documents the manual call as only for publishers without a CMP, and ignores it (with a warning) from the standard URL. Observed: after Reject, GPT sends the ad request to the cookieless `pagead2.googlesyndication.com/gampad/ads` instead of `securepubads.g.doubleclick.net`, and E2E asserts this.
-   - When a header bidder is present, `headerBidder.load()` runs dynamic `import()` of `prebid.js`, `appnexusBidAdapter`, `consentManagementTcf`, `tcfControl`, `gptPreAuction` and `priceFloors`, plus `debugging` only with `?adsmock=1`. Then it runs `processQueue()` and `setConfig({ bidderTimeout, priceGranularity: custom buckets, floors, consentManagement: { gdpr: { cmpApi: 'iab', timeout } } })`.
+   - When a header bidder is present, `headerBidder.load()` runs dynamic `import()` of `prebid.js`, `appnexusBidAdapter`, `consentManagementTcf`, `tcfControl`, `gptPreAuction` and `priceFloors`, plus `debugging` only with `?adsmock=1`. Then it runs `processQueue()` and `setConfig()`: the TCF rules once per session, and the site's bidder timeout, price buckets and floor whenever the site changes. Three settings matter:
+     - `defaultGdprScope` comes from site config. Prebid's own default treats a CMP that does not answer as "GDPR does not apply", which would let bids through.
+     - `targetingControls.presetGPTTargeting: false`, because core is the only writer of slot targeting.
+     - Prebid saves its debugging config in `sessionStorage` and restores it when evaluated. The provider deletes it before every import, so `?adsmock=1` never outlives the URL flag.
+   - **Reject in Prebid:** the auction still runs, but `tcfControl` drops every bidder without consent before any request, mocked bids included. The slot reports `blocked-consent`, gets no `hb_*`, and GPT makes its limited-ads request as usual.
 5. **Page targeting.** `adServer.setPageTargeting(buildPageTargeting(site, page))` emits `targeting:set` (page) and `page:start`.
 6. **Slot definition.** `AdSlot` effects call `registerSlot()`, which is queued until vendors are ready. The manager resolves the breakpoint and skips slots that have no sizes there. It runs `defineSlot()` (sizeMapping + slot KVs), then `display(divId)`, and emits `slot:defined`.
 7. **Auction.** Eager slots get a fetch trigger immediately; lazy slots get one on the fetch-margin intersection. `batching.ts` coalesces triggers in the same tick into one auction. `requestBids()` returns, then `setSlotTargeting(divId, result.targeting, { clearPrefix: 'hb_' })` runs. Events: `auction:start`, `auction:end`, `targeting:set`.
@@ -422,11 +428,13 @@ The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewS
   - lazy-load with a fake IntersectionObserver;
   - consent encode/decode round-trip;
   - **AdManager orchestration with fake providers:** nothing before consent; auction → targeting → refresh order; gpt-only path; destroy cancels in-flight work; late auction results are ignored;
-  - debug panel rendering from bus events.
+  - debug panel rendering from bus events;
+  - Prebid provider logic against a fake `pbjs`, plus **the real pinned Prebid with mocked bids**: price buckets, floor rejection, TCF blocking.
 - **Playwright (E2E, Chromium desktop + mobile projects):**
   - **No ad-network requests before consent** (doubleclick, googlesyndication, adnxs, and Prebid chunks after the banner is shown);
   - slots render iframes after Accept;
   - the gampad request carries `hb_*` and page KVs (`?adsmock=1`);
+  - Reject blocks every bid request, mocked or real, and GPT still requests limited ads (AppNexus is stubbed);
   - route change destroys and re-creates slots;
   - **CLS = 0**, from a layout-shift PerformanceObserver across scroll and render;
   - `?adsdebug=1` shows the panel.

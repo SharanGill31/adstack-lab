@@ -10,6 +10,7 @@ import { AdManager } from "./core/ad-manager";
 import { EventBus } from "./core/events";
 import type { AdEnv, AdServer, ConsentProvider, HeaderBidder, PageContext, SiteConfig } from "./core/types";
 import { GptAdServer } from "./providers/gpt/gpt-ad-server";
+import { PrebidHeaderBidder } from "./providers/prebid/prebid-header-bidder";
 
 export interface AdFlags {
   /** ?adsdebug=1: show the debug panel. */
@@ -36,10 +37,10 @@ function readFlags(): AdFlags {
 }
 
 /** The only place the site mode is read: it decides whether a header bidder takes part. */
-function headerBidderFor(site: SiteConfig): HeaderBidder | null {
+function headerBidderFor(site: SiteConfig, prebid: HeaderBidder): HeaderBidder | null {
   switch (site.mode) {
     case "prebid+gpt":
-      return null; // Prebid provider arrives in M8; until then these sites run as GPT only.
+      return prebid;
     case "gpt-only":
       return null;
   }
@@ -60,6 +61,7 @@ export function getAdRuntime(siteId: string): AdRuntime {
   const consent = new IabTcfConsent(site.consent);
   consent.onChange((state) => bus.emit("consent:changed", state));
   const adServer = new GptAdServer();
+  const prebid = new PrebidHeaderBidder(); // loads nothing until a prebid+gpt page has a consent decision
   const env = createBrowserEnv();
   const flags = readFlags();
 
@@ -77,7 +79,7 @@ export function getAdRuntime(siteId: string): AdRuntime {
         page,
         consent,
         adServer,
-        headerBidder: headerBidderFor(pageSite),
+        headerBidder: headerBidderFor(pageSite, prebid),
         bus,
         env,
         breakpoints: adConfig.breakpoints,
