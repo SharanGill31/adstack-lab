@@ -1,0 +1,101 @@
+import type { Article } from "../types";
+
+const site = "daily-ledger";
+
+export const ledgerArticles: Article[] = [
+  {
+    slug: "northmere-council-election-date-set",
+    siteId: site,
+    section: "elections",
+    title: "Northmere council election set for 14 May as parties begin selecting candidates",
+    standfirst:
+      "The returning officer confirmed the date on Tuesday, starting a six-week race for all 48 seats on the regional council.",
+    author: "Amira Okafor",
+    publishedAt: "2026-12-15T08:30:00Z",
+    tags: ["northmere-council", "local-election", "voting"],
+    paragraphs: [
+      "Voters across the Northmere region will choose a new council on 14 May, the regional returning officer confirmed on Tuesday, ending weeks of speculation about the timing of the poll.",
+      "All 48 seats are up for election under the new ward boundaries drawn last year, which cut the number of wards from 31 to 24 and gave most of them two councillors instead of one.",
+      "The governing Harbour Alliance holds 27 seats and needs to keep at least 25 to retain a majority. The Northmere Progressives, the largest opposition group, hold 15, with the remaining six split between independents and the Green Valleys party.",
+      "Nominations open on 2 April and close a week later. Candidates must be registered voters in the region and collect signatures from ten electors in the ward they hope to represent.",
+      "The deadline to register to vote is 27 April. The returning officer urged younger residents and anyone who has moved home in the last year to check their registration online.",
+      "Postal vote applications close on 28 April. Polling stations will open from 7am to 10pm on election day, with counting expected to finish by the early afternoon of 15 May.",
+      "Party leaders have already begun campaigning on housing, bus services and the future of the Harbourford ferry terminal, which the council must decide whether to rebuild or close within the next term.",
+    ],
+  },
+  {
+    slug: "how-to-vote-in-northmere",
+    siteId: site,
+    section: "elections",
+    title: "How to vote in the Northmere election: registration, postal votes and polling stations",
+    standfirst:
+      "Everything you need to know before 14 May, from checking your registration to what ID to bring.",
+    author: "Daniel Reyes",
+    publishedAt: "2026-12-16T11:00:00Z",
+    tags: ["local-election", "voting", "explainer"],
+    paragraphs: [
+      "The Northmere council election takes place on Thursday 14 May. Here is what you need to do to take part, and the dates you cannot miss.",
+      "First, check you are registered. Anyone aged 16 or over who lives in the region can vote in council elections. You can check and register online in about five minutes; the deadline is 27 April.",
+      "If you cannot get to a polling station, apply for a postal vote by 28 April. Ballot papers are sent out from early May and must arrive back by 10pm on polling day.",
+      "On the day, polling stations open at 7am and close at 10pm. Your poll card tells you where to go, but you do not need it to vote: staff can find you on the register.",
+      "Bring one form of photo ID. A passport, driving licence or the free regional voter card all count. The voter card can be ordered until 6 May.",
+      "Each ward elects two councillors this year, so you will be asked to mark up to two crosses. Spoiling the ballot by marking more than two will mean it is not counted.",
+      "Results will be published ward by ward on 15 May, and the Daily Ledger will carry live coverage from the count at Harbourford Civic Hall.",
+    ],
+  },
+  {
+    slug: "harbourford-ferry-terminal-decision",
+    siteId: site,
+    section: "news",
+    title: "Harbourford ferry terminal: council delays decision on rebuild until after the election",
+    standfirst:
+      "A report says repairs would cost £38m; councillors want the new council to decide.",
+    author: "Amira Okafor",
+    publishedAt: "2026-12-12T15:45:00Z",
+    tags: ["harbourford", "transport", "ferry"],
+    paragraphs: [
+      "A decision on the future of the Harbourford ferry terminal has been pushed back until after May's council election, after councillors voted to leave the choice to the next administration.",
+      "An engineering report published this week estimated that rebuilding the terminal's pier would cost £38m, almost double the figure in last year's budget.",
+      "The terminal handles around 600,000 passengers a year, most of them commuters travelling between Harbourford and the island towns of Kessby and Lowmere.",
+      "Ferry operators say the pier's weight limits already force them to run smaller boats in winter, and that a full closure for repairs would take at least 18 months.",
+      "Opposition councillors accused the Harbour Alliance of avoiding an unpopular decision before polling day. The council leader said the delay would give voters a say.",
+      "Island residents have started a petition calling for a guaranteed replacement service during any closure. It had collected more than 4,000 signatures by Friday.",
+    ],
+  },
+  {
+    slug: "northmere-bakery-chain-expands",
+    siteId: site,
+    section: "business",
+    title: "Family bakery chain Crumb & Co to open five new shops across Northmere",
+    standfirst: "The expansion will create 60 jobs, the company says.",
+    author: "Lena Brandt",
+    publishedAt: "2026-12-10T07:15:00Z",
+    tags: ["retail", "jobs", "harbourford"],
+    paragraphs: [
+      "Crumb & Co, the Harbourford bakery chain founded in a single shop on Quay Street in 1994, will open five new branches across the Northmere region next year.",
+      "The company says the expansion will create around 60 jobs, including bakers, shop staff and drivers for its central kitchen in the Westgate industrial estate.",
+      "Managing director Priya Lindqvist said sales had grown by a fifth over the last two years, helped by a wholesale deal to supply cafés on the Kessby ferry route.",
+      "The first new shop will open in Lowmere in March, followed by branches in Eastholm, Fairhaven and two sites in Harbourford's new Riverside quarter.",
+      "Local business groups welcomed the news, pointing out that independent food retailers have been opening faster than they have been closing in the region since 2024.",
+      "Crumb & Co says it will keep all baking in Harbourford and has no plans to franchise the brand.",
+    ],
+  },
+  {
+    slug: "riverside-quarter-housing-approved",
+    siteId: site,
+    section: "news",
+    title: "Riverside quarter: 900 homes approved on former dockyard site",
+    standfirst: "A third of the homes will be offered at below-market rents.",
+    author: "Daniel Reyes",
+    publishedAt: "2026-12-08T13:20:00Z",
+    tags: ["housing", "harbourford", "planning"],
+    paragraphs: [
+      "Plans for 900 homes on Harbourford's former dockyard have been approved, clearing the way for the largest housing development in the city for 30 years.",
+      "The Riverside quarter scheme includes a primary school, a health centre and a new footbridge across the Mere estuary to the station.",
+      "A third of the homes will be let at below-market rents, meeting the council's target for new developments of this size.",
+      "Construction is due to begin in the summer and finish in four phases by 2032. The first residents could move in by late 2028.",
+      "Some neighbours objected to the height of three apartment blocks along the waterfront, which will rise to 14 storeys.",
+      "Housing is expected to be one of the main issues in May's council election, with all parties promising to speed up building across the region.",
+    ],
+  },
+];

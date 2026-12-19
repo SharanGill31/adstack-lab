@@ -2,14 +2,21 @@
   "name": "adstack-lab",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "npm@11.21.3",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "gvl:update": "node scripts/update-gvl.mjs"
   },
   "dependencies": {
-    "@iabtechlabtcf/cmpapi": "^1.5.23",
+    "@iabtechlabtcf/cmpapi": "1.5.23",
     "@iabtechlabtcf/core": "1.5.23",
     "next": "16.5.3",
     "prebid.js": "11.39.0",
