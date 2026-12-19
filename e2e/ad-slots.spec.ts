@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { readCls, recordLayoutShifts, scrollThrough } from "./helpers/cls";
 
 const ARTICLE = "/daily-ledger/northmere-council-election-date-set";
 const id = (slot: string, page = "northmere-council-election-date-set") => `#ad-daily-ledger-${page}-${slot}`;
@@ -37,16 +36,4 @@ test.describe("reserved ad slots", () => {
     await expect(page.locator(".ad-slot")).toHaveCount(5);
     await expect(page.locator(id("top-leaderboard"))).toContainText("Advertisement");
   });
-
-  for (const path of [ARTICLE, "/pitchside", "/pitchside/lowmere-open-tennis-draw"]) {
-    test(`CLS is 0 while scrolling ${path}`, async ({ page }) => {
-      await recordLayoutShifts(page);
-      await page.goto(path);
-      await page.waitForLoadState("networkidle");
-      await scrollThrough(page);
-      const cls = await readCls(page);
-      expect(cls.entries, JSON.stringify(cls.entries)).toEqual([]);
-      expect(cls.value).toBe(0);
-    });
-  }
 });

@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { readCls, recordLayoutShifts, scrollThrough } from "./helpers/cls";
 import { parseAdRequest, recordRequests, waitForAdRequest } from "./helpers/network";
 
 const PITCHSIDE_ARTICLE = "/pitchside/harbourford-rovers-late-winner";
@@ -118,16 +117,5 @@ test.describe("GPT integration", () => {
     await back;
     const gptSlots = await page.evaluate(() => window.googletag.pubads().getSlots().map((s) => s.getSlotElementId()));
     for (const id of gptSlots) expect(id).toContain("harbourford-rovers-late-winner");
-  });
-
-  test("CLS stays 0 while real creatives load and the reader scrolls", async ({ page }) => {
-    await recordLayoutShifts(page);
-    await page.goto(PITCHSIDE_ARTICLE);
-    await page.getByRole("button", { name: "Accept all" }).click();
-    await expect(page.locator(".ad-slot iframe").first()).toBeVisible({ timeout: 20_000 });
-    await scrollThrough(page);
-    await page.waitForTimeout(1_000);
-    const cls = await readCls(page);
-    expect(cls.entries, JSON.stringify(cls.entries)).toEqual([]);
   });
 });

@@ -13,7 +13,7 @@ The two fictional publications share one codebase:
 
 | Site id        | Name             | Mode         | Sections |
 |----------------|------------------|--------------|----------|
-| `daily-ledger` | The Daily Ledger | `prebid+gpt` | news, politics, **elections**, business |
+| `daily-ledger` | The Daily Ledger | `prebid+gpt` | news, **elections**, business |
 | `pitchside`    | Pitchside        | `gpt-only`   | football, cricket, tennis |
 
 Routes: `/` lists the publications, `/[site]` is the front page and `/[site]/[slug]` is a server-rendered article.
@@ -24,7 +24,7 @@ Slots:
 |-------------------|---------------|-------------------|-----------------|--------------------------------|---------|
 | `top-leaderboard` | 320x50        | 728x90            | 728x90          | eager                          | no      |
 | `rail-mpu`        | –             | –                 | 300x250         | eager                          | no      |
-| `rail-halfpage`   | –             | –                 | 300x600         | eager                          | yes     |
+| `rail-halfpage`   | –             | –                 | 300x600, 300x250 | eager                         | yes     |
 | `in-article`      | 300x250       | 300x250           | 300x250         | 100 / 25                       | no      |
 | `below-fold`      | 300x250       | 728x90            | 728x90          | 150 / 50                       | yes     |
 
@@ -38,8 +38,9 @@ docs/ARCHITECTURE.md
 CLAUDE.md
 public/gvl/vendor-list.json         GVL v3 snapshot: all purposes and texts, only our partners' vendors
 scripts/update-gvl.mjs              refreshes the snapshot by hand: npm run gvl:update (never at runtime)
-e2e/                                consent-gating, slots-render, cls, route-change specs + helpers/network.ts
-vitest.config.ts  playwright.config.ts
+e2e/                                one spec per area: routes, consent, ad-slots, ads-gpt, ads-prebid, lazy-load,
+                                    refresh, debug-panel, cls; helpers/ for network, TCF and layout shift
+vitest.config.mts  playwright.config.ts
 src/
   app/
     layout.tsx                      root html/body
@@ -48,7 +49,8 @@ src/
     [site]/page.tsx                 front page (server)
     [site]/[slug]/page.tsx          article (server; generateStaticParams)
     globals.css                     .ad-slot reserved-height rules (breakpoint media queries)
-  content/                          mock data: sites.ts, articles/ledger.ts, articles/pitchside.ts
+  components/                       site chrome: ArticleBody, ArticleCard
+  content/                          mock data: sites.ts, articles/ledger.ts, articles/pitchside.ts; accessors in index.ts
   ads/
     core/
       types.ts                      all interfaces and domain types
@@ -60,12 +62,14 @@ src/
       lazy-load.ts                  IntersectionObserver registry (fetch + render margins)
       refresh.ts                    viewability tracker + pure canRefresh() rules
       batching.ts                   coalesce slot requests in one tick into one auction
+      debug-state.ts                bus events → what the debug panel shows
     config/
       breakpoints.ts  slots.ts  bidders.ts  sites.ts  prebid.ts
       validate.ts                   hand-written validation (run at module load + in tests)
       index.ts                      getSiteConfig(siteId): resolved + validated
     runtime.ts                      composition root: the only module that creates concrete providers;
                                     session singletons (bus, consent, vendors) kept across navigations
+    browser-env.ts                  AdEnv impl: the real clock, timers, observers and visibility
     consent/iab-tcf/
       iab-tcf-consent.ts            ConsentProvider: CmpApi (__tcfapi) + TCModel/TCString
       storage.ts                    euconsent-v2 cookie + localStorage (memoryStorage for tests)
@@ -276,7 +280,7 @@ sequenceDiagram
     participant Bus as EventBus → AdDebugPanel
 
     Page->>UI: HTML with .ad-slot containers (heights reserved in CSS)
-    UI->>C: init() — install __tcfapi, restore euconsent-v2
+    UI->>C: init() — install __tcfapi, restore the stored TC string
     UI->>M: new AdManager(page) · start()
     M->>Bus: stage: awaiting-consent
     M->>C: whenDecided()
@@ -291,7 +295,7 @@ sequenceDiagram
         M->>HB: load() — import('prebid.js') + modules, setConfig
     end
     M->>AS: setPageTargeting(site, section, tags, …)
-    UI->>M: registerSlot(slotId, divId, el)
+    UI->>M: registerSlot(slotId, divId)
     M->>AS: defineSlot(sizeMapping, slot KVs) · display(divId)
     Note over M: eager now / lazy on fetch margin → batch per tick
     opt prebid+gpt
@@ -370,7 +374,7 @@ The tracker (`createRefreshTracker`) starts with a slot's first render and keeps
 ## 9. Targeting (`features/targeting.ts`)
 
 - **Page level:** `site`, `section`, `pagetype`, `slug` and `tags[]`, merged with `site.targeting.static` and `site.targeting.sections[section]`.
-- **Slot level:** `pos` (from slot config), `refresh` (count), plus the header-bidder keys `hb_pb`, `hb_bidder`, `hb_adid` and `hb_size`.
+- **Slot level:** `pos` (from slot config), `refresh` (count), plus the keys the header bidder returns, such as `hb_pb`, `hb_bidder`, `hb_adid` and `hb_size`.
 - **Elections by config only:** `daily-ledger.targeting.sections.elections = { campaign_group: 'elections' }`. A GAM line item that targets `campaign_group=elections` (or `section=elections`) then runs only on elections pages. No code change is needed.
 - Values are lowercased and made slug-safe, truncated to GAM's key/value length limits, and arrays are capped in length.
 
@@ -403,7 +407,7 @@ The tracker (`createRefreshTracker`) starts with a slot's first render and keeps
 
    In production, Prebid line items plus the Prebid Universal Creative would render the `hb_adid` creative. Nothing in this codebase would change.
 2. **Unregistered CMP ID.** A real CMP needs an IAB-registered `cmpId`, and the demo uses `4095`: the largest id a TC string can hold (12 bits), well above the registered range. The CMP API rejects ids below 2. **Spike (M5):** GPT on `/6355419/Travel/Europe/France/Paris` sent `gdpr=1&gdpr_consent=<our string>` and filled a 300x250 for accepted, rejected and `gdprApplies: false` alike. So the test network does not reject the unregistered id. Production EEA traffic may validate it more strictly, and a real deployment needs a registered CMP. The fallback stays `consent.gdprApplies: false`, and E2E asserts on requests, not on fill.
-3. **AppNexus test placement `13144370` is not always reliable.** `?adsmock=1` injects bids through Prebid's `debugging` module, and the panel labels them **MOCKED**. E2E always uses it.
+3. **AppNexus test placement `13144370` is not always reliable.** `?adsmock=1` injects bids through Prebid's `debugging` module, and the panel labels them **MOCKED**. No E2E assertion depends on a live bid: tests that check bids mock them or stub the AppNexus endpoint.
 4. **Bids are never rendered by Prebid,** so they are never marked as used. Every refresh runs a fresh auction anyway.
 5. **Breakpoint is resolved when a slot is defined.** After a resize, GPT size mapping still applies on refresh, and Prebid sizes are recomputed per auction. A slot that becomes eligible only after resizing (the rail, mobile → desktop) waits until the next navigation.
 6. **SRA batches only the slots requested together.** Lazy slots go as their own requests.
@@ -454,7 +458,7 @@ The tracker (`createRefreshTracker`) starts with a slot's first render and keeps
   - route change destroys and re-creates slots;
   - a lazy slot sends no bid or ad request until it is near: bids at the fetch margin, the ad request at the render margin;
   - a slot in view refreshes after 30 s with a new auction, and one out of view does not;
-  - **CLS = 0**, from a layout-shift PerformanceObserver across scroll and render;
+  - **CLS = 0** on front pages and articles of both sites, from a layout-shift PerformanceObserver while scrolling: before a consent choice, and after Accept once every visible slot has its ad;
   - `?adsdebug=1` shows consent, mocked and blocked bids, targeting and LCP/CLS/INP, follows navigation and adds no CLS.
 
 ## 14. Milestones
@@ -464,7 +468,7 @@ Each milestone ends with lint, typecheck and tests passing, then one commit on `
 | # | Milestone | Proves / tests |
 |---|-----------|----------------|
 | M0 | `CLAUDE.md` + this document | docs only |
-| M1 | Tooling: pin `@iabtechlabtcf/cmpapi` exactly; `vitest.config.ts`, `playwright.config.ts` (webServer = build + start); scripts `test`, `test:e2e`, `typecheck`; `.github/workflows/ci.yml` | sample test passes; CI green |
+| M1 | Tooling: pin `@iabtechlabtcf/cmpapi` exactly; `vitest.config.mts`, `playwright.config.ts` (webServer = build + start); scripts `test`, `test:e2e`, `typecheck`; `.github/workflows/ci.yml` | sample test passes; CI green |
 | M2 | Content + routes: `src/content`, `/`, `/[site]`, `/[site]/[slug]` (`generateStaticParams`, `notFound`), Elections section | E2E smoke: routes render |
 | M3 | Ad config + `types.ts` + `validate.ts` | invalid configs rejected (refresh < 30 s, fetch < render, unknown slot, missing adUnitPath, prebid block required for `prebid+gpt`) |
 | M4 | `events.ts`, `features/breakpoints.ts`, `features/targeting.ts`, `AdSlot` reserved containers + CSS | bus typing/history, KV building + elections rule, reserved heights, CSS ↔ config breakpoints; E2E CLS = 0 with empty slots |
