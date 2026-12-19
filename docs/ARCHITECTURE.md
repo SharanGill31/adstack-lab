@@ -78,7 +78,7 @@ src/
       prebid/mock-bids.ts           debugging-module intercept rules (?adsmock=1)
     testing/fakes.ts                FakeConsent, FakeAdServer, FakeHeaderBidder, FakeEnv
     react/
-      AdProvider.tsx  AdSlot.tsx  ConsentBanner.tsx  AdDebugPanel.tsx  useWebVitals.ts
+      AdProvider.tsx  AdSlot.tsx  ConsentBanner.tsx  AdDebugPanel.tsx  DebugPanelView.tsx  useWebVitals.ts
 ```
 
 Dependencies only point inwards. `react` → `core`/`features`/`config`. `providers` and `consent` → `core/types`. `core` → `features` + `config`. Nothing in `core`, `features` or `config` imports React, a provider or a vendor package.
@@ -242,16 +242,25 @@ Each slot moves through two steps. Eager slots take both as soon as they are def
 | `consent:changed` | `ConsentState` |
 | `stage` | `'awaiting-consent' \| 'loading-vendors' \| 'ready'` |
 | `page:start` / `page:end` | pageViewId, PageContext, page KVs |
-| `slot:defined` | divId, slotId, adUnitPath, sizes, breakpoint |
+| `slot:defined` | divId, slotId, adUnitPath, sizes, breakpoint, slot KVs |
 | `slot:skipped` | divId, slotId, reason (e.g. no sizes at this breakpoint) |
 | `slot:lazy` | divId, `'fetch' \| 'render'` |
-| `auction:start` / `auction:end` | bidder, divIds, timeoutMs / bidder, `AuctionResult`, mocked |
+| `auction:start` / `auction:end` | bidder, divIds, timeoutMs / bidder, divIds, `AuctionResult`, mocked |
 | `targeting:set` | scope `'page' \| 'slot'`, divId?, KVs |
 | `slot:requested` / `slot:rendered` / `slot:viewable` | `RenderInfo` |
 | `refresh:fired` / `refresh:skipped` | divId, count / reason |
 | `slot:destroyed` | divId |
 | `vitals:metric` | name (LCP/CLS/INP), value, rating |
 | `error` | source, message |
+
+### Debug panel (`?adsdebug=1`)
+
+`AdDebugPanel` is mounted in `[site]/layout`. Only when the flag is set does it import `DebugPanelView` and `web-vitals`, so other readers never download them. The view replays `bus.history()` and then follows `onAny()`. The pure reducer `reduceDebugState` (`features/debug-state.ts`) turns the events into what is shown: consent, stage, web vitals, page targeting, every slot with its bids and key-values, errors, and the last 100 events.
+
+- It is fixed to the viewport and sits below the consent banner. Content moving inside a fixed element still counts as layout shift, so the panel re-creates its body on every event: new elements cannot shift. Its own updates therefore never show up in the CLS it reports.
+- A priced bid from `?adsmock=1` is labelled **MOCKED**. A bidder blocked by consent is not, because it was never asked.
+- `useWebVitals` emits `vitals:metric` on every change of LCP, CLS and INP. They describe the full page load and are not reset by client-side navigation. Clicks on the panel count towards INP.
+- The flags are read once per session, so the panel stays through client-side navigation.
 
 ## 4. Ad flow
 
@@ -307,7 +316,7 @@ sequenceDiagram
 ## 5. Page-load sequence
 
 1. **Server render.** The page is a server component. Each `<AdSlot siteId pageKey slot>` renders `<div class="ad-slot" id={divId} data-ad-slot={slotId} style="--ad-h-mobile:…; --ad-d-mobile:…; …">` with an "Advertisement" label positioned behind the creative, so it adds no height. The `globals.css` media queries, which use the same breakpoints as `config/breakpoints.ts` (a unit test checks they match), set a fixed `height` equal to the largest size height at each breakpoint, with `overflow: hidden`. A breakpoint with no sizes gets `display: none` (`--ad-d-*`). The divId is `ad-<siteId>-<pageKey>-<slotId>` (`features/breakpoints.ts#slotDivId`), where pageKey is the article slug or `front`. It is unique even while an old route stays mounted. The article renderer inserts the in-article slot after paragraph 3.
-2. **Hydration.** `[site]/layout` mounts `ConsentBanner` (and later `AdDebugPanel`). `getAdRuntime()` in `src/ads/runtime.ts` is a session singleton holding the bus, `IabTcfConsent`, `GptAdServer`, the browser `AdEnv` and the URL flags. `consent.init()` installs `window.__tcfapi` through `CmpApi` and restores a stored decision if there is one. If there isn't, it calls `cmpApi.update('', true)` and the fixed-position banner appears (no CLS).
+2. **Hydration.** `[site]/layout` mounts `ConsentBanner` and `AdDebugPanel`. `getAdRuntime()` in `src/ads/runtime.ts` is a session singleton holding the bus, `IabTcfConsent`, `GptAdServer`, the browser `AdEnv` and the URL flags. `consent.init()` installs `window.__tcfapi` through `CmpApi` and restores a stored decision if there is one. If there isn't, it calls `cmpApi.update('', true)` and the fixed-position banner appears (no CLS).
 3. **Consent gate.** Each page wraps its content in `<AdProvider page={ctx}>`. Each `<AdSlot>` renders a client `<AdSlotRegistrar>` inside its container. Child effects run before the provider's own effect, so registrars register with the provider's `SlotRegistry` first. The provider's effect then creates the AdManager through `runtime.createManager(page)`, hands it the registry, and calls `start()`. `start()` emits `stage: awaiting-consent` and awaits `consent.whenDecided()`. The banner calls `acceptAll()` or `rejectAll()`. Either one encodes a TC string, persists it, calls `cmpApi.update(tc, false)` and emits `consent:changed`.
 4. **Vendor load**, in parallel and once per session:
    - `adServer.load()` injects `gpt.js` from `securepubads.g.doubleclick.net`, runs `disableInitialLoad()` and `enableSingleRequest()`, subscribes to `slotRequested`, `slotRenderEnded` and `impressionViewable`, then calls `enableServices()`. It does **not** call `setPrivacySettings({ limitedAds })`. With a TCF CMP, GPT derives limited ads from the TC string. Google documents the manual call as only for publishers without a CMP, and ignores it (with a warning) from the standard URL. Observed: after Reject, GPT sends the ad request to the cookieless `pagead2.googlesyndication.com/gampad/ads` instead of `securepubads.g.doubleclick.net`, and E2E asserts this.
@@ -446,7 +455,7 @@ The tracker (`createRefreshTracker`) starts with a slot's first render and keeps
   - a lazy slot sends no bid or ad request until it is near: bids at the fetch margin, the ad request at the render margin;
   - a slot in view refreshes after 30 s with a new auction, and one out of view does not;
   - **CLS = 0**, from a layout-shift PerformanceObserver across scroll and render;
-  - `?adsdebug=1` shows the panel.
+  - `?adsdebug=1` shows consent, mocked and blocked bids, targeting and LCP/CLS/INP, follows navigation and adds no CLS.
 
 ## 14. Milestones
 

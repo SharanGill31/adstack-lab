@@ -17,11 +17,19 @@ export interface AdEventMap {
   stage: { stage: Stage };
   "page:start": { pageViewId: string; page: PageContext; targeting: KeyValues };
   "page:end": { pageViewId: string };
-  "slot:defined": { divId: string; slotId: string; adUnitPath: string; sizes: Size[]; breakpoint: Breakpoint };
+  "slot:defined": {
+    divId: string;
+    slotId: string;
+    adUnitPath: string;
+    sizes: Size[];
+    breakpoint: Breakpoint;
+    /** The slot's own key-values, e.g. pos. Later changes arrive as targeting:set. */
+    targeting: KeyValues;
+  };
   "slot:skipped": { divId: string; slotId: string; reason: string };
   "slot:lazy": { divId: string; phase: "fetch" | "render" };
   "auction:start": { bidder: string; divIds: string[]; timeoutMs: number };
-  "auction:end": { bidder: string; result: AuctionResult; mocked: boolean };
+  "auction:end": { bidder: string; divIds: string[]; result: AuctionResult; mocked: boolean };
   "targeting:set": { scope: "page" | "slot"; divId?: string; targeting: KeyValues };
   "slot:requested": RenderInfo;
   "slot:rendered": RenderInfo;

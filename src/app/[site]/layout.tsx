@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AdDebugPanel } from "@/ads/react/AdDebugPanel";
 import { ConsentBanner, ConsentSettingsButton } from "@/ads/react/ConsentBanner";
 import { getPublication, getPublications } from "@/content";
 
@@ -42,6 +43,7 @@ export default async function SiteLayout({ children, params }: LayoutProps<"/[si
         </div>
       </footer>
       <ConsentBanner siteId={pub.id} />
+      <AdDebugPanel siteId={pub.id} />
     </>
   );
 }

@@ -217,7 +217,7 @@ export class AdManager {
     adServer.defineSlot(resolved);
     adServer.display(divId);
     this.slots.set(divId, { resolved, auctionDone: false, renderWanted: false, requested: false, refreshCount: 0 });
-    bus.emit("slot:defined", { divId, slotId, adUnitPath, sizes, breakpoint });
+    bus.emit("slot:defined", { divId, slotId, adUnitPath, sizes, breakpoint, targeting: resolved.targeting });
 
     if (config.lazy) {
       this.lazyLoader.observe(divId, config.lazy);
@@ -288,7 +288,7 @@ export class AdManager {
       }
       if (this.destroyed) return; // a late result for a page that has gone
 
-      bus.emit("auction:end", { bidder: bidder.name, result, mocked: !!flags?.mockBids });
+      bus.emit("auction:end", { bidder: bidder.name, divIds: live, result, mocked: !!flags?.mockBids });
       for (const divId of live) {
         if (!this.slots.has(divId)) continue; // removed while the auction ran
         const targeting = result.bySlot[divId]?.targeting ?? {};
