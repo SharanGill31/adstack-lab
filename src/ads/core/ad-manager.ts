@@ -1,5 +1,6 @@
 import { buildSizeMapping, resolveBreakpoint, sizesFor } from "../features/breakpoints";
 import { createBatcher, type Batcher } from "../features/batching";
+import { createLazyLoader, type LazyLoader, type LazyPhase } from "../features/lazy-load";
 import { buildPageTargeting, buildSlotTargeting } from "../features/targeting";
 import type { EventBus } from "./events";
 import type {
@@ -61,6 +62,7 @@ export class AdManager {
   private readonly queued = new Map<string, string>();
   private readonly fetchBatch: Batcher<string>;
   private readonly renderBatch: Batcher<string>;
+  private readonly lazyLoader: LazyLoader;
   private headerBidder: HeaderBidder | null;
   private ready = false;
   private started = false;
@@ -74,6 +76,7 @@ export class AdManager {
     const schedule = deps.schedule ?? queueMicrotask;
     this.fetchBatch = createBatcher(schedule, (ids) => void this.runAuction(ids));
     this.renderBatch = createBatcher(schedule, (ids) => this.requestAds(ids));
+    this.lazyLoader = createLazyLoader(deps.env, (divId, phase) => this.onLazyPhase(divId, phase));
   }
 
   async start(): Promise<void> {
@@ -126,6 +129,7 @@ export class AdManager {
     this.queued.delete(divId);
     if (!this.slots.has(divId)) return;
     this.slots.delete(divId);
+    this.lazyLoader.unobserve(divId);
     this.fetchBatch.discard((id) => id === divId);
     this.renderBatch.discard((id) => id === divId);
     this.deps.adServer.destroySlots([divId]);
@@ -138,6 +142,7 @@ export class AdManager {
     if (this.destroyed) return;
     this.destroyed = true;
     this.queued.clear();
+    this.lazyLoader.disconnect();
     this.fetchBatch.clear();
     this.renderBatch.clear();
     this.offServerEvents?.();
@@ -200,9 +205,19 @@ export class AdManager {
     this.slots.set(divId, { resolved, auctionDone: false, renderWanted: false, requested: false });
     bus.emit("slot:defined", { divId, slotId, adUnitPath, sizes, breakpoint });
 
-    // Lazy loading (M9) will call these from the fetch and render margins instead.
+    if (config.lazy) {
+      this.lazyLoader.observe(divId, config.lazy);
+      return;
+    }
     this.requestFetch(divId);
     this.requestRender(divId);
+  }
+
+  /** A lazy slot came within its fetch or render margin. */
+  private onLazyPhase(divId: string, phase: LazyPhase): void {
+    this.deps.bus.emit("slot:lazy", { divId, phase });
+    if (phase === "fetch") this.requestFetch(divId);
+    else this.requestRender(divId);
   }
 
   /** Start the slot's auction (batched with other slots in the same tick). */

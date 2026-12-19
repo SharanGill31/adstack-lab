@@ -171,6 +171,7 @@ interface AdEnv {
   now(): number;
   setTimeout(cb: () => void, ms: number): unknown; clearTimeout(handle: unknown): void;
   createObserver(cb: IntersectionObserverCallback, opts: IntersectionObserverInit): IntersectionObserver;
+  getElement(id: string): Element | null;         // only to hand to an observer
   getViewportWidth(): number;
   isPageVisible(): boolean;
   onVisibilityChange(cb: () => void): Unsubscribe;
@@ -220,7 +221,7 @@ class AdManager {
 
 The manager **never branches on `site.mode`**. `src/ads/runtime.ts` passes `headerBidder = null` for `gpt-only` sites. Auctions then simply don't run, and the same batching and request path follows.
 
-Each slot moves through two steps, so lazy loading (M9) can trigger them separately:
+Each slot moves through two steps. Eager slots take both as soon as they are defined; lazy slots take each one when they reach its margin (§ 7):
 - **Fetch:** the slot joins this tick's auction batch. One `requestBids` call covers the batch, then `setSlotTargeting(divId, hb_*, { clearPrefix: 'hb_' })` runs for each slot still registered.
 - **Render:** once the slot's auction is done, it joins this tick's request batch, and one `refresh(ids)` call goes out (SRA). A slot is requested at most once per page load; refresh (M10) re-arms it.
 
@@ -334,7 +335,9 @@ With `cacheComponents`, Next.js keeps the route you leave mounted but **hidden i
 ## 7. Lazy-load rules (`features/lazy-load.ts`)
 
 - Per slot: `lazy: false` (eager) or `{ fetchMarginPct, renderMarginPct }`, as a percentage of the viewport height mapped to IntersectionObserver `rootMargin`. Validation enforces `fetch ≥ render ≥ 0`.
-- There is one shared observer per distinct margin.
+- There is one shared observer per distinct margin. The percentage is passed straight to `rootMargin`, so a resize needs no handling.
+- Lazy slots are defined in GPT with the rest of the page, so targeting and SRA setup are the same. Only the auction and the request wait.
+- If a slot's container cannot be found there is nothing to observe, so it loads at once.
 - **Fetch trigger** runs the header-bidder auction and sets targeting. **Render trigger** runs `adServer.refresh()`, but only after that slot's auction has settled. If the render trigger arrives first, it waits.
 - Slots are unobserved after triggering, and on unregister/destroy.
 
@@ -436,6 +439,7 @@ The tracker schedules a single timer at `max(lastRenderAt + minIntervalMs, viewS
   - the gampad request carries `hb_*` and page KVs (`?adsmock=1`);
   - Reject blocks every bid request, mocked or real, and GPT still requests limited ads (AppNexus is stubbed);
   - route change destroys and re-creates slots;
+  - a lazy slot sends no bid or ad request until it is near: bids at the fetch margin, the ad request at the render margin;
   - **CLS = 0**, from a layout-shift PerformanceObserver across scroll and render;
   - `?adsdebug=1` shows the panel.
 

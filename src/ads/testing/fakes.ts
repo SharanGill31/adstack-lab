@@ -216,9 +216,42 @@ export class FakeHeaderBidder implements HeaderBidder {
 
 // ── Environment ─────────────────────────────────────────────────────────────
 
+/** IntersectionObserver double: FakeEnv.scrollTo() decides what intersects. */
+export class FakeObserver {
+  readonly targets = new Set<Element>();
+  readonly rootMargin: string;
+
+  constructor(
+    private readonly callback: IntersectionObserverCallback,
+    options: IntersectionObserverInit,
+  ) {
+    this.rootMargin = options.rootMargin ?? "0px";
+  }
+  observe(target: Element): void {
+    this.targets.add(target);
+  }
+  unobserve(target: Element): void {
+    this.targets.delete(target);
+  }
+  disconnect(): void {
+    this.targets.clear();
+  }
+  /** Report a target that is `distancePct` of the viewport height away. */
+  report(target: Element, distancePct: number): void {
+    if (!this.targets.has(target)) return;
+    const isIntersecting = distancePct <= parseFloat(this.rootMargin);
+    const entry = { target, isIntersecting } as IntersectionObserverEntry;
+    this.callback([entry], this as unknown as IntersectionObserver);
+  }
+}
+
 export class FakeEnv implements AdEnv {
   viewportWidth = 1280;
   visible = true;
+  readonly observers: FakeObserver[] = [];
+  /** Ids getElement() should not find. */
+  readonly missingElements = new Set<string>();
+  private readonly elements = new Map<string, Element>();
   private time = 0;
   private timers: Array<{ id: number; at: number; cb: () => void }> = [];
   private nextId = 1;
@@ -247,8 +280,21 @@ export class FakeEnv implements AdEnv {
     }
     this.time = target;
   }
-  createObserver(): IntersectionObserver {
-    throw new Error("FakeEnv.createObserver arrives with lazy loading (M9)");
+  createObserver(cb: IntersectionObserverCallback, opts: IntersectionObserverInit): IntersectionObserver {
+    const observer = new FakeObserver(cb, opts);
+    this.observers.push(observer);
+    return observer as unknown as IntersectionObserver;
+  }
+  getElement(id: string): Element | null {
+    if (this.missingElements.has(id)) return null;
+    let element = this.elements.get(id);
+    if (!element) this.elements.set(id, (element = { id } as Element));
+    return element;
+  }
+  /** Test helper: scroll so the slot is `distancePct` of the viewport height away (0 = in view). */
+  scrollTo(divId: string, distancePct: number): void {
+    const element = this.getElement(divId);
+    if (element) for (const observer of [...this.observers]) observer.report(element, distancePct);
   }
   getViewportWidth(): number {
     return this.viewportWidth;

@@ -32,10 +32,8 @@ test.describe("GPT integration", () => {
     expect(params.gdprConsent).toMatch(/^C/);
     expect(params.adUnits).toContain("6355419");
     expect(params.page).toMatchObject({ site: "pitchside", section: "football", pagetype: "article" });
-    // SRA: every slot served at this breakpoint is in the first request (rails are desktop only).
-    expect(params.slots.map((s) => s.pos).sort()).toEqual(
-      isMobile ? ["btf", "inline", "top"] : ["btf", "inline", "rail1", "rail2", "top"],
-    );
+    // SRA: every eager slot at this breakpoint is in the first request (rails are desktop only). Lazy slots follow.
+    expect(params.slots.map((s) => s.pos).sort()).toEqual(isMobile ? ["top"] : ["rail1", "rail2", "top"]);
   });
 
   test("slots render creatives inside their reserved containers", async ({ page }) => {
@@ -43,8 +41,9 @@ test.describe("GPT integration", () => {
     await page.getByRole("button", { name: "Accept all" }).click();
     const top = page.locator("#ad-pitchside-harbourford-rovers-late-winner-top-leaderboard");
     await expect(top.locator("iframe")).toBeVisible({ timeout: 20_000 });
-    // Every served slot renders, and each creative fits its reserved box.
+    // Every served slot renders once the reader reaches it, and each creative fits its reserved box.
     for (const slot of await page.locator(".ad-slot:visible").all()) {
+      await slot.scrollIntoViewIfNeeded();
       await expect(slot.locator("iframe")).toBeVisible({ timeout: 20_000 });
     }
     const box = await top.boundingBox();

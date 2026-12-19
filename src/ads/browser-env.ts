@@ -7,6 +7,7 @@ export function createBrowserEnv(): AdEnv {
     setTimeout: (cb, ms) => window.setTimeout(cb, ms),
     clearTimeout: (handle) => window.clearTimeout(handle as number),
     createObserver: (cb, opts) => new IntersectionObserver(cb, opts),
+    getElement: (id) => document.getElementById(id),
     getViewportWidth: () => window.innerWidth,
     isPageVisible: () => document.visibilityState === "visible",
     onVisibilityChange: (cb) => {

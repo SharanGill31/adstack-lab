@@ -89,8 +89,9 @@ test.describe("Prebid integration", () => {
     await first;
     expect(bids).toEqual([]);
 
-    const second = waitForAdRequest(page);
-    await page.goto(LEDGER_ARTICLE);
+    // Match the new page: lazy slots on the first one may still be requesting ads.
+    const second = waitForAdRequest(page, (p) => p.page.pagetype === "front");
+    await page.goto("/daily-ledger");
     const { slots } = parseAdRequest((await second).url());
     expect(bids.length).toBeGreaterThan(0);
     for (const slot of slots) expect(slot).not.toHaveProperty("hb_pb");

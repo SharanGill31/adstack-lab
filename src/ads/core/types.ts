@@ -235,6 +235,8 @@ export interface AdEnv {
   setTimeout(cb: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
   createObserver(cb: IntersectionObserverCallback, opts: IntersectionObserverInit): IntersectionObserver;
+  /** The element with this id, for observers. Core never reads or changes it. */
+  getElement(id: string): Element | null;
   getViewportWidth(): number;
   isPageVisible(): boolean;
   onVisibilityChange(cb: () => void): Unsubscribe;

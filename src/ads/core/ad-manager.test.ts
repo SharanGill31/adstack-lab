@@ -224,6 +224,75 @@ describe("AdManager", () => {
     });
   });
 
+  describe("lazy slots", () => {
+    const calls = (t: ReturnType<typeof setup>, id: string) =>
+      t.log.filter((l) => /requestBids|refresh/.test(l) && l.includes(id)).map((l) => l.split(" ")[0]);
+
+    async function withInline(opts: Parameters<typeof setup>[0] = {}) {
+      const t = setup(opts);
+      await t.manager.start();
+      t.manager.registerSlot("top-leaderboard", TOP);
+      t.manager.registerSlot("in-article", INLINE);
+      await settle();
+      return t;
+    }
+
+    it("defines a lazy slot up front, but runs no auction or request until it is near", async () => {
+      const t = await withInline();
+      expect(t.log).toContain(`server.defineSlot ${INLINE}`);
+      expect(calls(t, TOP)).toEqual(["bidder.requestBids", "server.refresh"]);
+      expect(calls(t, INLINE)).toEqual([]);
+    });
+
+    it("runs the auction at the fetch margin and the ad request at the render margin", async () => {
+      const t = await withInline();
+      t.env.scrollTo(INLINE, 100);
+      await settle();
+      expect(calls(t, INLINE)).toEqual(["bidder.requestBids"]);
+      t.env.scrollTo(INLINE, 25);
+      await settle();
+      expect(calls(t, INLINE)).toEqual(["bidder.requestBids", "server.refresh"]);
+      expect(t.events.filter((e) => e.type === "slot:lazy").map((e) => e.payload)).toEqual([
+        { divId: INLINE, phase: "fetch" },
+        { divId: INLINE, phase: "render" },
+      ]);
+    });
+
+    it("waits for the auction when the render margin is reached first", async () => {
+      const t = await withInline();
+      t.headerBidder!.manual = true;
+      t.env.scrollTo(INLINE, 0);
+      await settle();
+      expect(calls(t, INLINE)).toEqual(["bidder.requestBids"]);
+      t.headerBidder!.resolveAuction();
+      await settle();
+      expect(calls(t, INLINE)).toEqual(["bidder.requestBids", "server.refresh"]);
+    });
+
+    it("stops watching slots that are unregistered or whose page view ended", async () => {
+      const t = await withInline();
+      t.manager.unregisterSlot(INLINE);
+      t.env.scrollTo(INLINE, 0);
+      await settle();
+      expect(calls(t, INLINE)).toEqual([]);
+
+      const gone = await withInline();
+      gone.manager.destroy();
+      gone.env.scrollTo(INLINE, 0);
+      await settle();
+      expect(calls(gone, INLINE)).toEqual([]);
+      expect(gone.types()).not.toContain("slot:lazy");
+    });
+
+    it("loads lazily without a header bidder too", async () => {
+      const t = await withInline({ bidder: false });
+      expect(calls(t, INLINE)).toEqual([]);
+      t.env.scrollTo(INLINE, 25);
+      await settle();
+      expect(calls(t, INLINE)).toEqual(["server.refresh"]);
+    });
+  });
+
   describe("gpt-only site (no header bidder)", () => {
     it("requests ads without any auction, using the same code path", async () => {
       const t = setup({
@@ -233,7 +302,7 @@ describe("AdManager", () => {
       });
       await t.manager.start();
       t.manager.registerSlot("top-leaderboard", "a");
-      t.manager.registerSlot("below-fold", "b");
+      t.manager.registerSlot("rail-mpu", "b");
       await settle();
 
       expect(t.log.some((l) => l.startsWith("bidder."))).toBe(false);
@@ -297,8 +366,8 @@ describe("AdManager", () => {
       const t = setup();
       await t.manager.start();
       t.manager.registerSlot("top-leaderboard", TOP);
-      t.manager.registerSlot("in-article", INLINE);
-      t.manager.unregisterSlot(INLINE);
+      t.manager.registerSlot("rail-mpu", RAIL);
+      t.manager.unregisterSlot(RAIL);
       await settle();
       expect(t.headerBidder!.auctions).toEqual([[expect.objectContaining({ divId: TOP })]]);
     });
