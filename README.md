@@ -1,5 +1,13 @@
 # AdStack Lab
 
+## Live demo
+
+**https://adstack-lab.vercel.app**
+
+Add `?adsdebug=1` to a publication URL to open the ad debug panel, and `?adsmock=1` to use mocked Prebid bids ([try both](https://adstack-lab.vercel.app/daily-ledger?adsdebug=1&adsmock=1)).
+
+## Overview
+
 A demo publisher ad stack: a TCF v2.2 consent manager, Prebid.js header bidding and Google Publisher Tag (GPT) working together on two fictional news sites. It is built with Next.js 16, React 19 and strict TypeScript.
 
 | Site | Path | Mode |
